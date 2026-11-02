@@ -1,0 +1,26 @@
+using UnrealBuildTool;
+
+public class RidgeDrop : ModuleRules
+{
+	public RidgeDrop(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"InputCore",
+			"EnhancedInput",
+			"PhysicsCore",
+			"Chaos"
+		});
+
+		// The automatic tests drive Play-In-Editor, which lives in the editor-only UnrealEd module.
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
+	}
+}
