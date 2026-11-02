@@ -1,5 +1,7 @@
 #include "RidgeWheel.h"
 
+#include "RidgeBikeAssembly.h"
+
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -92,6 +94,12 @@ void ARidgeWheel::OnConstruction(const FTransform& Transform)
 	BuildTorus(Tyre, TyreMajorRadius, TyreMinorRadius, TorusMajorSegments, TorusMinorSegments);
 	ApplyColours();
 	SetSpinAngle(SpinAngle);
+
+	// On a bike, the bike fixes its model's wheel parts to this wheel; the editor can remake the wheel after the bike.
+	if (ARidgeBikeAssembly* Bike = Cast<ARidgeBikeAssembly>(GetParentActor()))
+	{
+		Bike->AttachWheelParts(this);
+	}
 }
 
 void ARidgeWheel::Tick(float DeltaSeconds)
@@ -119,18 +127,18 @@ void ARidgeWheel::SetSpinAngle(float Degrees)
 void ARidgeWheel::ApplyWheelSizePreset()
 {
 	// Rim sizes come from the bead seat diameter (62.2 cm for 29", 58.4 cm for 27.5");
-	// the tyre is a 2.5" DH tyre on each (75 cm and 71.5 cm across).
+	// the tyre is a 2.5" DH tyre on each (749 mm and 716 mm across).
 	if (WheelSize == ERidgeWheelSize::Size275)
 	{
 		RimRadius = 27.6f;
 		RimMajorRadius = 28.7f;
-		TyreMajorRadius = 32.55f;
+		TyreMajorRadius = 32.6f;
 	}
 	else
 	{
 		RimRadius = 29.5f;
 		RimMajorRadius = 30.6f;
-		TyreMajorRadius = 34.3f;
+		TyreMajorRadius = 34.25f;
 	}
 	RimMinorRadius = 1.5f;
 	TyreMinorRadius = 3.2f;
@@ -167,6 +175,15 @@ void ARidgeWheel::PlaceHubParts()
 	// Left is -Y when the bike faces +X; the rotor goes on the left, away from the chain.
 	Rotor->SetRelativeLocation(FVector(0.f, -RotorOffset, 0.f));
 	Rotor->SetRelativeScale3D(FVector(RotorDiameter, RotorDiameter, RotorThickness) / RidgeWheel::CylinderSize);
+}
+
+void ARidgeWheel::SetOwnPartsVisible(bool bVisible)
+{
+	for (UPrimitiveComponent* Part : { static_cast<UPrimitiveComponent*>(Axle.Get()), static_cast<UPrimitiveComponent*>(Hub.Get()), static_cast<UPrimitiveComponent*>(Spokes.Get()),
+		static_cast<UPrimitiveComponent*>(Rim.Get()), static_cast<UPrimitiveComponent*>(Tyre.Get()), static_cast<UPrimitiveComponent*>(Rotor.Get()) })
+	{
+		Part->SetVisibility(bVisible);
+	}
 }
 
 void ARidgeWheel::BuildSpokes()

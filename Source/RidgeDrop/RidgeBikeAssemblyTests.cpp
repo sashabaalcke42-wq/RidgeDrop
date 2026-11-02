@@ -7,7 +7,12 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Editor.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
+#include "Tests/AutomationCommon.h"
+#include "Tests/AutomationEditorCommon.h"
 #include "RidgeWheel.h"
 
 // These spawn the greybox bike in an empty throwaway world (no map, no Play) and check its shape and moving parts.
@@ -135,7 +140,7 @@ bool FRidgeAssemblyLinkageTest::RunTest(const FString& Parameters)
 
 	const FVector AxleRest = Bike->GetRearAxleLocation();
 	const FVector FrontRest = Bike->GetFrontAxleLocation();
-	const FTransform HeadTubeRest = Bike->GetHeadTube()->GetComponentTransform();
+	const FTransform HeadTubeRest = Bike->GetHeadAxis()->GetComponentTransform();
 	float WorstGap = 0.f;
 	float LastRise = -1.f;
 	float LastShock = 100.f;
@@ -179,7 +184,7 @@ bool FRidgeAssemblyLinkageTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("Shock stroke over the full travel: %.1f mm"), (24.71f - LastShock) * 10.f));
 	TestTrue(TEXT("Shock stroke is the model's 46-47 mm"), FMath::IsWithin(24.71f - LastShock, 4.4f, 4.9f));
 	TestTrue(TEXT("Upper and lower links turn in opposite directions"), bCounterRotate);
-	TestTrue(TEXT("Front triangle did not move"), Bike->GetHeadTube()->GetComponentTransform().Equals(HeadTubeRest, 1e-3f));
+	TestTrue(TEXT("Front triangle did not move"), Bike->GetHeadAxis()->GetComponentTransform().Equals(HeadTubeRest, 1e-3f));
 	TestTrue(TEXT("Front wheel did not move"), Bike->GetFrontAxleLocation().Equals(FrontRest, 1e-3f));
 	return true;
 }
@@ -207,7 +212,7 @@ bool FRidgeAssemblySteeringTest::RunTest(const FString& Parameters)
 
 	const FVector AxleStraight = Bike->GetFrontAxleLocation();
 	const FVector ContactStraight = Contact();
-	const FTransform HeadTubeStraight = Bike->GetHeadTube()->GetComponentTransform();
+	const FTransform HeadTubeStraight = Bike->GetHeadAxis()->GetComponentTransform();
 	const FVector RearStraight = Bike->GetRearAxleLocation();
 
 	Pose(*Bike, 30.f, 0.f);
@@ -226,7 +231,7 @@ bool FRidgeAssemblySteeringTest::RunTest(const FString& Parameters)
 		FMath::IsNearlyEqual((AxleStraight - AxisPoint) | Axis, (AxleTurned - AxisPoint) | Axis, 0.01f));
 	TestTrue(TEXT("Front wheel turned 30 degrees"), FMath::IsNearlyEqual(
 		FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Bike->GetFrontWheel()->GetActorForwardVector().GetSafeNormal2D() | FVector::ForwardVector, -1.f, 1.f))), 30.f, 5.f));
-	TestTrue(TEXT("Frame did not move"), Bike->GetHeadTube()->GetComponentTransform().Equals(HeadTubeStraight, 1e-3f));
+	TestTrue(TEXT("Frame did not move"), Bike->GetHeadAxis()->GetComponentTransform().Equals(HeadTubeStraight, 1e-3f));
 	TestTrue(TEXT("Rear wheel did not move"), Bike->GetRearAxleLocation().Equals(RearStraight, 1e-3f));
 
 	Pose(*Bike, 90.f, 0.f);
@@ -267,7 +272,7 @@ bool FRidgeAssemblyForkTest::RunTest(const FString& Parameters)
 	Pose(*Bike, 25.f, 0.f);
 	const FVector TurnedExtended = Bike->GetFrontAxleLocation();
 	Pose(*Bike, 25.f, 0.5f);
-	TestTrue(TEXT("Turned fork compresses along the steering axis"), FMath::IsNearlyEqual((Bike->GetFrontAxleLocation() - TurnedExtended) | Axis, 10.f, 0.01f));
+	TestTrue(TEXT("Turned fork compresses along the steering axis"), FMath::IsNearlyEqual((Bike->GetFrontAxleLocation() - TurnedExtended) | Axis, Bike->ForkTravel * 0.5f, 0.01f));
 	return true;
 }
 
@@ -314,8 +319,8 @@ bool FRidgeAssemblyReferencePartsTest::RunTest(const FString& Parameters)
 	const TArray<TObjectPtr<UStaticMeshComponent>>& Parts = Bike->GetReferenceParts();
 	if (Parts.Num() == 0)
 	{
-		AddWarning(TEXT("Reference model not imported (Content/ThirdParty/V10Ref): the bike shows greybox. Run Scripts/import_v10_reference.py."));
-		return true;
+		AddError(TEXT("Reference model not imported (Content/ThirdParty/V10Ref): run Scripts/import_v10_reference.py."));
+		return false;
 	}
 	AddInfo(FString::Printf(TEXT("%d reference parts on the bike"), Parts.Num()));
 	TestTrue(TEXT("Frame, links, rear triangle, fork, bars and shock are all there"), Parts.Num() > 60);
@@ -338,6 +343,40 @@ bool FRidgeAssemblyReferencePartsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Parts ride on the lower link"), PerPivot.FindRef(Bike->GetLowerLink()) > 0);
 	TestTrue(TEXT("Parts ride on the upper link"), PerPivot.FindRef(Bike->GetUpperLink()) > 0);
 	TestTrue(TEXT("Parts ride on the rear triangle"), PerPivot.FindRef(Bike->GetSwingarm()) > 0);
+	TestTrue(TEXT("The model's wheel spins with the front wheel"), Bike->GetWheelParts(Bike->GetFrontWheel()).Num() > 0
+		&& Bike->GetWheelParts(Bike->GetFrontWheel())[0]->GetAttachParent() == Bike->GetFrontWheel()->GetSpin());
+	TestTrue(TEXT("The model's wheel spins with the rear wheel"), Bike->GetWheelParts(Bike->GetRearWheel()).Num() > 0
+		&& Bike->GetWheelParts(Bike->GetRearWheel())[0]->GetAttachParent() == Bike->GetRearWheel()->GetSpin());
+	TestFalse(TEXT("No greybox wheel showing at the front"), Bike->GetFrontWheel()->GetTyre()->IsVisible());
+	TestFalse(TEXT("No greybox wheel showing at the rear"), Bike->GetRearWheel()->GetTyre()->IsVisible());
+
+	// The model's wheels are shrunk to real tyre sizes: 29 x 2.5 at the front (749 mm), 27.5 x 2.5 at the rear (716 mm).
+	auto WheelDiameter = [Bike](const ARidgeWheel* Wheel)
+	{
+		FBox Box(ForceInit);
+		for (const UStaticMeshComponent* Part : Bike->GetWheelParts(Wheel))
+		{
+			Box += Part->Bounds.GetBox();
+		}
+		return Box.GetSize().Z;
+	};
+	AddInfo(FString::Printf(TEXT("Model wheels: front %.1f cm, rear %.1f cm"), WheelDiameter(Bike->GetFrontWheel()), WheelDiameter(Bike->GetRearWheel())));
+	TestTrue(TEXT("Front wheel 749 mm"), FMath::IsNearlyEqual(WheelDiameter(Bike->GetFrontWheel()), 74.9f, 0.3f));
+	TestTrue(TEXT("Rear wheel 716 mm"), FMath::IsNearlyEqual(WheelDiameter(Bike->GetRearWheel()), 71.6f, 0.3f));
+
+	// Cranks shortened from the model's 184 mm to 165 mm: the pedal spindles sit 16.5 cm from the bottom bracket.
+	for (const UStaticMeshComponent* Part : Parts)
+	{
+		const FString Name = Part->GetStaticMesh()->GetName();
+		if (Name == TEXT("Circle_001") || Name == TEXT("Circle_026"))
+		{
+			// Measured side-on: the spindle also sits out to the side of the frame.
+			const FVector Offset = Part->Bounds.Origin - Bike->GetActorLocation();
+			const float Crank = FVector(Offset.X, 0.f, Offset.Z).Size();
+			AddInfo(FString::Printf(TEXT("Crank %s: %.1f cm"), *Name, Crank));
+			TestTrue(TEXT("Crank length 165 mm"), FMath::IsNearlyEqual(Crank, 16.5f, 0.4f));
+		}
+	}
 
 	// At rest each part must sit exactly where the model puts it, whichever pivot it hangs from:
 	// moving the pose and back must return every part to the same place.
@@ -357,6 +396,123 @@ bool FRidgeAssemblyReferencePartsTest::RunTest(const FString& Parameters)
 		bBack &= Parts[Index]->GetComponentTransform().Equals(AtRest[Index], 1e-2f);
 	}
 	TestTrue(TEXT("Every part returns to its place after moving"), bBack);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyRebuildTest, "RidgeDrop.Assembly.ModelWheelsSurviveARebuild",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyRebuildTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	// What the editor does when a setting is changed in the Details panel: build the bike again from scratch,
+	// which also remakes the two wheel actors.
+	Bike->RearCompression = 0.5f;
+	Bike->RerunConstructionScripts();
+	for (ARidgeWheel* Wheel : { Bike->GetFrontWheel(), Bike->GetRearWheel() })
+	{
+		if (!TestNotNull(TEXT("Wheel still there"), Wheel))
+		{
+			return false;
+		}
+		const TArray<TObjectPtr<UStaticMeshComponent>>& Parts = Bike->GetWheelParts(Wheel);
+		bool bOnWheel = Parts.Num() > 0;
+		for (const UStaticMeshComponent* Part : Parts)
+		{
+			bOnWheel &= IsValid(Part) && Part->IsVisible() && Part->GetAttachParent() == Wheel->GetSpin();
+		}
+		TestTrue(TEXT("The model's wheel is still on the wheel after a rebuild"), bOnWheel);
+		TestFalse(TEXT("No greybox wheel showing after a rebuild"), Wheel->GetTyre()->IsVisible());
+	}
+	TestTrue(TEXT("The frame and links are still there after a rebuild"), Bike->GetReferenceParts().Num() > 60);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblySpringTest, "RidgeDrop.Assembly.CoilSpringSquashes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblySpringTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike) || !TestNotNull(TEXT("Bike has the model's coil spring"), Bike->GetSpring()))
+	{
+		return false;
+	}
+
+	// The spring's ends must stay on their seats: the top a fixed distance from the frame eye, the bottom a fixed
+	// distance from the lower eye, however far the shock is pushed in.
+	auto TopGap = [Bike]() { return FVector::Dist(Bike->GetSpringTop(), Bike->GetShockMountFrame()->GetComponentLocation()); };
+	auto BottomGap = [Bike]() { return FVector::Dist(Bike->GetSpringBottom(), Bike->GetShockMountLink()->GetComponentLocation()); };
+	const float TopRest = TopGap();
+	const float BottomRest = BottomGap();
+	const float SpringRest = Bike->GetSpringLength();
+	float Last = SpringRest + 1.f;
+	bool bShorter = true;
+	float WorstSeat = 0.f;
+	for (int32 Step = 0; Step <= 10; ++Step)
+	{
+		Bike->RearCompression = Step / 10.f;
+		Bike->UpdatePose();
+		bShorter &= Bike->GetSpringLength() < Last;
+		Last = Bike->GetSpringLength();
+		WorstSeat = FMath::Max(WorstSeat, FMath::Max(FMath::Abs(TopGap() - TopRest), FMath::Abs(BottomGap() - BottomRest)));
+		// The spring copy is laid along the eye-to-eye line.
+		const FVector SpringAxis = (Bike->GetSpringBottom() - Bike->GetSpringTop()).GetSafeNormal();
+		const FVector ShockAxis = (Bike->GetShockMountLink()->GetComponentLocation() - Bike->GetShockMountFrame()->GetComponentLocation()).GetSafeNormal();
+		WorstSeat = FMath::Max(WorstSeat, (SpringAxis - ShockAxis).Size() * 10.f);
+	}
+	AddInfo(FString::Printf(TEXT("Spring %.2f cm at rest, %.2f cm at full travel (shock %.2f cm); worst seat drift %.4f cm"),
+		SpringRest, Last, Bike->GetShockLength(), WorstSeat));
+	TestTrue(TEXT("Spring gets shorter all the way through the travel"), bShorter);
+	TestTrue(TEXT("Spring shortens by as much as the shock"), FMath::IsNearlyEqual(SpringRest - Last, 24.71f - Bike->GetShockLength(), 0.05f));
+	TestTrue(TEXT("Spring ends stay on their seats, along the shock"), WorstSeat < 0.01f);
+	return true;
+}
+
+namespace RidgeBikeAssemblyTest
+{
+	ARidgeBikeAssembly* FindPlayBike()
+	{
+		UWorld* World = GEditor ? GEditor->PlayWorld.Get() : nullptr;
+		return World ? Cast<ARidgeBikeAssembly>(UGameplayStatics::GetActorOfClass(World, ARidgeBikeAssembly::StaticClass())) : nullptr;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyPlayTest, "RidgeDrop.Assembly.WholeBikeShowsInPlay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyPlayTest::RunTest(const FString& Parameters)
+{
+	// Plays the workshop level (as pressing Play does) and checks the whole bike is there, not just the wheels.
+	AutomationOpenMap(TEXT("/Game/Maps/Test/L_BikeWorkshop"));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(2.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
+	{
+		ARidgeBikeAssembly* Bike = FindPlayBike();
+		if (!TestNotNull(TEXT("Bike is in the played level"), Bike))
+		{
+			return true;
+		}
+		int32 Shown = 0;
+		for (const UStaticMeshComponent* Part : Bike->GetReferenceParts())
+		{
+			Shown += (IsValid(Part) && Part->GetStaticMesh() && Part->IsVisible() && Part->IsRegistered()) ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("In Play: %d model parts showing, spring %s, shock %.2f cm"), Shown,
+			Bike->GetSpring() && Bike->GetSpring()->IsVisible() ? TEXT("showing") : TEXT("missing"), Bike->GetShockLength()));
+		TestTrue(TEXT("The frame, links, fork, bars and shock all show in Play"), Shown > 60);
+		TestTrue(TEXT("The spring shows in Play"), Bike->GetSpring() && Bike->GetSpring()->IsVisible());
+		TestTrue(TEXT("Test motion moves the rear suspension in Play"), Bike->GetShockLength() < 24.6f);
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
 	return true;
 }
 

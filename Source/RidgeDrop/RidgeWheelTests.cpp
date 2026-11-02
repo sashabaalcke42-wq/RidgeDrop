@@ -154,7 +154,7 @@ bool FRidgeWheelSizeTest::RunTest(const FString& Parameters)
 		TestEqual(*FString::Printf(TEXT("%s triangles facing inwards"), Name), InsideOut, 0);
 		TestTrue(*FString::Printf(TEXT("%s has no collision"), Name), Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
 	};
-	CheckRing(TEXT("Tyre"), Wheel->GetTyre(), 75.f);
+	CheckRing(TEXT("Tyre"), Wheel->GetTyre(), 74.9f);
 	CheckRing(TEXT("Rim"), Wheel->GetRim(), 2.f * (30.6f + 1.5f));
 	TestTrue(TEXT("Spokes have no collision"), Wheel->GetSpokes()->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
 	TestTrue(TEXT("Axle has no collision"), Wheel->GetAxle()->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
@@ -251,12 +251,12 @@ bool FRidgeWheelPresetsTest::RunTest(const FString& Parameters)
 	};
 	auto Rebuild = [Wheel]() { Wheel->OnConstruction(Wheel->GetActorTransform()); };
 
-	TestTrue(TEXT("29\" tyre is 75 cm across"), FMath::IsNearlyEqual(TyreDiameter(), 75.f, 0.1f));
+	TestTrue(TEXT("29\" tyre is 749 mm across (29 x 2.5)"), FMath::IsNearlyEqual(TyreDiameter(), 74.9f, 0.05f));
 
 	Wheel->WheelSize = ERidgeWheelSize::Size275;
 	Rebuild();
 	AddInfo(FString::Printf(TEXT("27.5\": tyre %.1f cm across"), TyreDiameter()));
-	TestTrue(TEXT("27.5\" tyre is 71.5 cm across"), FMath::IsNearlyEqual(TyreDiameter(), 71.5f, 0.1f));
+	TestTrue(TEXT("27.5\" tyre is 716 mm across (27.5 x 2.5)"), FMath::IsNearlyEqual(TyreDiameter(), 71.6f, 0.05f));
 	TestTrue(TEXT("27.5\" spokes end at the smaller rim"), FMath::IsNearlyEqual(Wheel->RimRadius, 27.6f, 0.01f));
 
 	// A preset only overwrites sizes when it changes: a hand-tuned tyre survives a rebuild.
@@ -266,7 +266,7 @@ bool FRidgeWheelPresetsTest::RunTest(const FString& Parameters)
 
 	Wheel->WheelSize = ERidgeWheelSize::Size29;
 	Rebuild();
-	TestTrue(TEXT("Back to 29\": 75 cm again"), FMath::IsNearlyEqual(TyreDiameter(), 75.f, 0.1f));
+	TestTrue(TEXT("Back to 29\": 749 mm again"), FMath::IsNearlyEqual(TyreDiameter(), 74.9f, 0.05f));
 
 	Wheel->Position = ERidgeWheelPosition::Rear;
 	Rebuild();

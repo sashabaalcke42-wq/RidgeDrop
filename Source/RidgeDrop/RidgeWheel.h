@@ -97,9 +97,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "0.1"))
 	float RimMinorRadius = 1.5f;
 
-	/** Tyre ring: distance from the axle to the middle of the tyre, and the tyre's radius (cm). 34.3 + 3.2 gives a 75 cm wheel. */
+	/** Tyre ring: distance from the axle to the middle of the tyre, and the tyre's radius (cm). 34.25 + 3.2 gives a 74.9 cm wheel (29 x 2.5). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "1"))
-	float TyreMajorRadius = 34.3f;
+	float TyreMajorRadius = 34.25f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "0.1"))
 	float TyreMinorRadius = 3.2f;
@@ -134,6 +134,9 @@ public:
 	UProceduralMeshComponent* GetRim() const { return Rim; }
 	UProceduralMeshComponent* GetTyre() const { return Tyre; }
 	UStaticMeshComponent* GetRotor() const { return Rotor; }
+
+	/** Shows or hides the wheel's own greybox parts, e.g. when other meshes are fixed to its Spin pivot instead. */
+	void SetOwnPartsVisible(bool bVisible);
 
 	/** Sets the rim, tyre and spoke sizes for WheelSize. Runs on its own when WheelSize changes. */
 	void ApplyWheelSizePreset();

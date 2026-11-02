@@ -7,24 +7,25 @@
 
 class UChildActorComponent;
 class UMaterialInstanceDynamic;
+class UProceduralMeshComponent;
 class UStaticMeshComponent;
 
 /**
- * Downhill bike put together from two ARidgeWheels and either greybox tubes or the parts of a reference model
- * (Bike steps B3-B3c): front triangle, twin-link rear suspension, dual-crown fork, stem and bars. Purely visual;
- * the riding physics stay in ARidgeBike for now.
+ * The downhill bike as a set of moving parts (Bike steps B3-B4): front triangle, twin-link rear suspension with a coil
+ * shock, dual-crown fork, cockpit and two wheels. Purely visual; the riding physics stay in ARidgeBike for now.
  *
- * DH frame, V10-referenced. The Geometry and Linkage settings are measured from a third-party reference model
- * (Reference/V10_model, imported to /Game/ThirdParty/V10Ref): axles, bottom bracket, steerer axis, every link pivot
- * and both shock eyes, so the model's parts line up with the pivots they turn about. That model is a stand-in for
- * private testing only and must be replaced by our own parts before the game is shared (bUseReferenceMeshes).
+ * DH frame, V10-referenced. Every visible part comes from a third-party reference model (Reference/V10_model, imported
+ * to the git-ignored /Game/ThirdParty/V10Ref by Scripts/import_v10_reference.py). The Geometry and Linkage settings
+ * are measured from that model (axles, bottom bracket, steerer axis, every link pivot and both shock eyes), so each
+ * part sits on the pivot it turns about. The model is a stand-in for private testing only and must be replaced by our
+ * own parts before the game is shared.
  *
  * The actor's origin is the bottom bracket (crank axle). The bike faces +X, +Y is its right, +Z up.
  * Every part that moves has its own pivot:
  *   HeadAxis/SteeringPivot  turns the bars, fork and front wheel about the head tube (SteerAngle)
  *   ForkSlider              slides the fork lowers and front wheel up the fork (ForkCompression)
  *   LowerLink, UpperLink    the two short links; the rear triangle (Swingarm) hangs between them (RearCompression)
- * ShockMountFrame and ShockMountLink mark the two ends of the rear shock (B4); the lower link drives the shock.
+ *   ShockAxis/ShockLowerEye the shock body aims at the lower link; its lower eye slides and the spring squashes
  */
 UCLASS()
 class RIDGEDROP_API ARidgeBikeAssembly : public AActor
@@ -35,11 +36,12 @@ public:
 	ARidgeBikeAssembly();
 
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	// --- Geometry (cm and degrees). Size L, V10-referenced, measured from the reference model. ---
+	// --- Geometry (cm and degrees), measured from the reference model. ---
 
-	/** Head tube angle from the ground. Lower is slacker: more stable at speed, slower to turn. */
+	/** Head tube angle from the ground (the model's steerer axis). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "55", ClampMax = "75"))
 	float HeadAngle = 62.67f;
 
@@ -54,55 +56,38 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "5", ClampMax = "25"))
 	float HeadTubeLength = 11.45f;
 
-	/** Bottom bracket to rear axle, in a straight line. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "35", ClampMax = "55"))
-	float ChainstayLength = 45.74f;
-
-	/** How far the bottom bracket sits below the FRONT axle. With a smaller rear wheel the rear axle sits lower still. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "-5", ClampMax = "10"))
-	float BBDrop = 1.2f;
-
-	/** Actual seat tube angle from the ground (not published; estimated). The effective angle to the saddle is 77.2. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "55", ClampMax = "85"))
-	float SeatTubeAngle = 70.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "25", ClampMax = "55"))
-	float SeatTubeLength = 45.5f;
-
 	/**
-	 * Fork length from the front axle to the bottom of the head tube, fully extended. Includes the lower headset cup,
-	 * which is why it is a little more than a 29" DH fork's own axle-to-crown. Puts the front axle where the reference
-	 * model has it: 85.3 cm in front of the bottom bracket and 1.2 cm above it.
+	 * Fork length from the front axle to the bottom of the head tube, fully extended (includes the lower headset cup).
+	 * Puts the front axle where the model's fork has it: 85.3 cm in front of the bottom bracket and 1.2 cm above it.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "40", ClampMax = "70"))
 	float ForkAxleToCrown = 62.98f;
 
-	/** How far the front axle sits in front of the steering axis (the fork's "offset" or "rake"). */
+	/** How far the front axle sits in front of the steering axis, as the model's fork crowns place it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "0", ClampMax = "10"))
 	float ForkOffset = 3.65f;
 
-	/** Fork travel. */
+	/** Fork travel (a 29" DH fork on the reference bike: 203 mm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "5", ClampMax = "25"))
-	float ForkTravel = 20.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "0", ClampMax = "10"))
-	float StemLength = 5.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "60", ClampMax = "90"))
-	float BarWidth = 80.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "0", ClampMax = "8"))
-	float BarRise = 2.5f;
+	float ForkTravel = 20.3f;
 
 	/** Rear wheel size. Size L of the reference bike runs a 27.5" rear with a 29" front ("mullet"). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry")
 	ERidgeWheelSize RearWheelSize = ERidgeWheelSize::Size275;
+
+	/** Crank length (cm). The model's arms are 18.4 cm; a DH bike runs 16.5, so the arms are shortened to this. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "15", ClampMax = "19"))
+	float CrankLength = 16.5f;
 
 	// --- Linkage (cm, from the bottom bracket: X forward, Z up). Measured from the reference model's bolt holes. ---
 
 	/** Rear wheel travel at full compression, measured straight up. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage", meta = (ClampMin = "5", ClampMax = "25"))
 	float RearTravel = 20.8f;
+
+	/** Rear axle with the suspension fully extended (where the model's dropouts are). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
+	FVector RearAxleLocation = FVector(-45.74f, 0.f, -0.55f);
 
 	/** Lower link: where it bolts to the frame, just above the bottom bracket. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
@@ -116,17 +101,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
 	FVector LowerLinkShockMount = FVector(-5.1f, 0.f, 10.6f);
 
-	/** Upper link: where it bolts to the seat tube. */
+	/** Upper link: where it bolts to the frame under the seat mast. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
 	FVector UpperLinkFramePivot = FVector(2.77f, 0.f, 31.51f);
 
-	/** Upper link: where the rear triangle (seatstays) bolts to it. */
+	/** Upper link: where the rear triangle bolts to it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
 	FVector UpperLinkRearPivot = FVector(4.11f, 0.f, 21.49f);
 
-	/** Where the top of the shock bolts to the front triangle. The reference model's shock is 24.7 cm eye to eye here. */
+	/** Where the top of the shock bolts to the front triangle. The model's shock is 24.7 cm eye to eye here. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
 	FVector ShockFrameMountLocation = FVector(16.38f, 0.f, 22.81f);
+
+	// --- Reference model (third party, git-ignored; replace before the game is shared). ---
+
+	/** Content folder holding the imported reference model (Scripts/import_v10_reference.py). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reference")
+	FString ReferenceMeshFolder = TEXT("/Game/ThirdParty/V10Ref");
 
 	// --- Pose: how the moving parts sit right now. Changing these in the Details panel moves the bike at once. ---
 
@@ -146,17 +137,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pose")
 	bool bTestMotion = true;
 
-	// --- Reference model: a third-party stand-in for private testing. Replace before the game is shared. ---
-
-	/** Show the reference model's parts on the moving pivots instead of the greybox tubes. Falls back to greybox if they are not imported. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reference")
-	bool bUseReferenceMeshes = true;
-
-	/** Content folder holding the imported reference model (Scripts/import_v10_reference.py). Git-ignored. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reference")
-	FString ReferenceMeshFolder = TEXT("/Game/ThirdParty/V10Ref");
-
-	/** Moves the steering, fork and rear linkage to SteerAngle, ForkCompression and RearCompression. */
+	/** Moves the steering, fork, rear linkage and shock to SteerAngle, ForkCompression and RearCompression. */
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	void UpdatePose();
 
@@ -164,15 +145,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Pose")
 	float GetShockLength() const;
 
+	/** True when the reference model's parts are on the bike (false on a PC where it has not been imported). */
+	bool HasReferenceModel() const { return ReferenceParts.Num() > 0; }
+
 	ARidgeWheel* GetFrontWheel() const;
 	ARidgeWheel* GetRearWheel() const;
-	UStaticMeshComponent* GetHeadTube() const { return HeadTube; }
 	USceneComponent* GetHeadAxis() const { return HeadAxis; }
+	USceneComponent* GetSteeringPivot() const { return SteeringPivot; }
+	USceneComponent* GetForkSlider() const { return ForkSlider; }
 	USceneComponent* GetLowerLink() const { return LowerLink; }
 	USceneComponent* GetUpperLink() const { return UpperLink; }
 	USceneComponent* GetSwingarm() const { return Swingarm; }
 	USceneComponent* GetShockMountFrame() const { return ShockMountFrame; }
 	USceneComponent* GetShockMountLink() const { return ShockMountLink; }
+	USceneComponent* GetShockAxis() const { return ShockAxis; }
+	USceneComponent* GetShockLowerEye() const { return ShockLowerEye; }
 
 	/** The two joints between the links and the rear triangle, as seen from each side. They must always meet. */
 	USceneComponent* GetLowerLinkRearEnd() const { return LowerLinkRearEnd; }
@@ -180,8 +167,23 @@ public:
 	USceneComponent* GetSwingarmLowerPivot() const { return SwingarmLowerPivot; }
 	USceneComponent* GetSwingarmUpperPivot() const { return SwingarmUpperPivot; }
 
-	/** The reference model parts on the bike right now (none when showing greybox). */
+	/** The reference model parts on the bike right now (not the wheels), and the squashing copy of its coil spring. */
 	const TArray<TObjectPtr<UStaticMeshComponent>>& GetReferenceParts() const { return ReferenceParts; }
+
+	/** The reference model's wheel parts (rim, tyre, spokes, hub, rotor) fixed to one wheel's spinning part. */
+	const TArray<TObjectPtr<UStaticMeshComponent>>& GetWheelParts(const ARidgeWheel* Wheel) const { return Wheel == GetFrontWheel() ? FrontWheelParts : RearWheelParts; }
+
+	/**
+	 * Fixes the reference model's wheel parts to one of this bike's wheels and hides the wheel's own greybox.
+	 * The wheels call this themselves whenever they are rebuilt, because the editor remakes them after the bike.
+	 */
+	void AttachWheelParts(ARidgeWheel* Wheel);
+	UProceduralMeshComponent* GetSpring() const { return Spring; }
+
+	/** World positions of the spring's two ends (on its seats), and its length between them. */
+	FVector GetSpringTop() const;
+	FVector GetSpringBottom() const;
+	float GetSpringLength() const { return FVector::Dist(GetSpringTop(), GetSpringBottom()); }
 
 	/** Front and rear axle positions in the world. */
 	FVector GetFrontAxleLocation() const;
@@ -199,24 +201,22 @@ private:
 		FVector RearAxle = FVector::ZeroVector;
 	};
 
-	void BuildFrame();
-	void BuildLinkage();
-	void BuildFront();
+	void PlacePivots();
 	void PrepareWheels();
-	void ApplyColours();
-	void ApplyPose(float Steer, float Compression, float Rear);
+	void MakePaints();
 	void BuildReferenceParts();
-	void ShowGreybox(bool bShow);
+	void BuildSpring(UStaticMesh* SpringMesh, const FTransform& ShockRest);
+	void ApplyPose(float Steer, float Compression, float Rear);
 	void AimShock();
-	FTransform ShockAxisTransform() const;
 	FLinkageState SolveLinkage(float LowerLinkAngle) const;
 	FLinkageState SolveForTravel(float Travel) const;
+	void FindLinkageRange();
 
 	/** Unit vector up the steering axis, and the one at right angles to it pointing forward, in frame space. */
 	FVector SteeringUp() const;
 	FVector SteeringForward() const;
 	FVector HeadTubeTop() const { return FVector(Reach, 0.f, Stack); }
-	FVector RearAxle() const;
+	FTransform HeadAxisTransform() const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> BottomBracket;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> HeadAxis;
@@ -233,65 +233,31 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> SwingarmUpperPivot;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockAxis;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockLowerEye;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> SpringBase;
 
-	/** Reference model parts, made when the bike is built. Transient: never saved into a level. */
-	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> ReferenceParts;
-
-	// Front triangle
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> HeadTube;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> TopTube;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> DownTube;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> SeatTube;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> BBShell;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> LowerLinkMount;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> ShockStrut;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> ShockDebugLine;
-
-	// Links
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> LowerLinkPivotAxle;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> LowerLinkRearL;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> LowerLinkRearR;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> LowerLinkArmL;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> LowerLinkArmR;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> LowerLinkShockBolt;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> UpperLinkPivotAxle;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> UpperLinkL;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> UpperLinkR;
-
-	// Rear triangle
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> ChainstayL;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> ChainstayR;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> SeatstayL;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> SeatstayR;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> BraceL;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> BraceR;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> UpperBridge;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> LowerBridge;
-
-	// Steering and fork
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> UpperCrown;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> LowerCrown;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> StanchionL;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> StanchionR;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> LowerL;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> LowerR;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> Stem;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> BarCentre;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> BarRiseL;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> BarRiseR;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> BarL;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> BarR;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> GripL;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> GripR;
-
-	// Wheels
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UChildActorComponent> FrontWheel;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UChildActorComponent> RearWheel;
+
+	/**
+	 * Reference model parts and the spring, made each time the bike is built (in the editor, and again when Play
+	 * starts, because Play gets a copy of the level that does not carry them). Transient: never saved into a level.
+	 */
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> ReferenceParts;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Spring;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> FrontWheelParts;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> RearWheelParts;
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FrameMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> StanchionMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> DarkMaterial;
-	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> DebugMaterial;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SpringMaterial;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> TyreMaterial;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> MetalMaterial;
+
+	/** The spring copy along the shock axis: where its top sits, its length at rest, and the gap below it to the lower eye. */
+	float SpringTopOffset = 0.f;
+	float SpringRestLength = 0.f;
+	float SpringBottomGap = 0.f;
 
 	/** Which way the lower link turns (+1 or -1) to lift the rear wheel, found when the linkage is built. */
 	float LowerLinkDirection = 1.f;
