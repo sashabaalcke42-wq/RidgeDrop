@@ -1,8 +1,8 @@
 # Builds or updates the bike workshop test map /Game/Maps/Test/L_BikeWorkshop: a floor, light and sky,
-# a front and a rear greybox wheel (ARidgeWheel) side by side at axle height 60 cm with a label over each,
-# and a player start in front of them looking at their left (brake rotor) side.
+# the greybox bike (ARidgeBikeAssembly) standing on its wheels, and a player start looking at its left
+# (brake rotor) side.
 # Play gives the free-flying default camera (WASD + mouse, E/Q up/down), not the bike.
-# Running it again on an existing map replaces only the wheels, labels and player start; anything else is kept.
+# Running it again on an existing map replaces only the bike, loose wheels, labels and player start; anything else is kept.
 # Run it with: UnrealEditor.exe RidgeDrop.uproject -ExecutePythonScript="<path to this file>" -QuitAfterScript
 import unreal
 
@@ -10,11 +10,9 @@ MAP_PATH = "/Game/Maps/Test/L_BikeWorkshop"
 TEMPLATE = "/Engine/Maps/Templates/Template_Default"
 CUBE = "/Engine/BasicShapes/Cube.Cube"
 
-# Label, position along X, front or rear. 130 cm apart is about a DH bike's wheelbase.
-WHEELS = [
-    ("Wheel_Front", 65, unreal.RidgeWheelPosition.FRONT, "FRONT"),
-    ("Wheel_Rear", -65, unreal.RidgeWheelPosition.REAR, "REAR"),
-]
+# The bike's origin is its bottom bracket, which sits 1.5 cm below the rear axle. With a 75 cm tyre
+# that puts it 36 cm off the floor.
+BIKE_HEIGHT = 36
 
 level_subsystem = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 actor_subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -49,28 +47,19 @@ else:
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     world.get_world_settings().set_editor_property("default_game_mode", unreal.GameModeBase)
 
-# Clear out the old wheels, labels and player start before placing new ones.
+# Clear out the old bike, wheels, labels and player start before placing new ones.
 for actor in actor_subsystem.get_all_level_actors():
-    if isinstance(actor, (unreal.RidgeWheel, unreal.PlayerStart, unreal.TextRenderActor)):
+    # The bike's own wheels go with the bike, so only loose wheels are removed by themselves.
+    if isinstance(actor, unreal.RidgeWheel) and actor.get_attach_parent_actor():
+        continue
+    if isinstance(actor, (unreal.RidgeBikeAssembly, unreal.RidgeWheel, unreal.PlayerStart, unreal.TextRenderActor)):
         actor_subsystem.destroy_actor(actor)
 
-for label, x, position, caption in WHEELS:
-    # The wheels stand in the X-Z plane, so they are seen side-on from the -Y (left) side.
-    wheel = actor_subsystem.spawn_actor_from_class(unreal.RidgeWheel, unreal.Vector(x, 0, 60), unreal.Rotator(0, 0, 0))
-    wheel.set_actor_label(label)
-    # Setting Position runs the wheel's construction again, which applies the front or rear hub preset.
-    wheel.set_editor_property("position", position)
+bike = actor_subsystem.spawn_actor_from_class(unreal.RidgeBikeAssembly, unreal.Vector(0, 0, BIKE_HEIGHT), unreal.Rotator(0, 0, 0))
+bike.set_actor_label("Bike_Greybox")
 
-    text = actor_subsystem.spawn_actor_from_class(unreal.TextRenderActor, unreal.Vector(x, 0, 120), unreal.Rotator(0, 0, -90))
-    text.set_actor_label(label + "_Label")
-    text_render = text.get_editor_property("text_render")
-    text_render.set_text(caption)
-    text_render.set_editor_property("world_size", 12.0)
-    text_render.set_editor_property("text_render_color", unreal.Color(r=20, g=20, b=20, a=255))
-    text_render.set_editor_property("horizontal_alignment", unreal.HorizTextAligment.EHTA_CENTER)
-
-# One player start, 3 m out on the left of the wheels and looking at them (yaw 90 = facing +Y).
-actor_subsystem.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(0, -300, 100), unreal.Rotator(0, 0, 90))
+# One player start, 3 m out on the bike's left and looking at it (yaw 90 = facing +Y).
+actor_subsystem.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(20, -300, 100), unreal.Rotator(0, 0, 90))
 
 level_subsystem.save_current_level()
 unreal.log("Built " + MAP_PATH)
