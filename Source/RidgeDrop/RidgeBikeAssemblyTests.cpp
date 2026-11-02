@@ -80,27 +80,100 @@ bool FRidgeAssemblyGeometryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Front wheel is set up as a front wheel"), Front->Position == ERidgeWheelPosition::Front);
 	TestTrue(TEXT("Rear wheel is set up as a rear wheel"), Rear->Position == ERidgeWheelPosition::Rear);
 	TestTrue(TEXT("Rear wheel got the wide rear hub"), FMath::IsNearlyEqual(Rear->AxleLength, 15.7f, 0.01f));
+	TestTrue(TEXT("Front wheel is 29 inch"), Front->WheelSize == ERidgeWheelSize::Size29);
+	TestTrue(TEXT("Rear wheel is 27.5 inch (mullet, as size L of the reference bike)"), Rear->WheelSize == ERidgeWheelSize::Size275);
 
-	const FVector FrontAxle = Bike->GetFrontAxleLocation();
-	const FVector RearAxle = Bike->GetRearAxleLocation();
-	const float Wheelbase = FVector::Dist2D(FrontAxle, RearAxle);
+	// Reference: size L, mid setting, of the V10-referenced DH frame (published geometry, mm).
 	const FVector BB = Bike->GetActorLocation();
+	const FVector FrontAxle = Bike->GetFrontAxleLocation() - BB;
+	const FVector RearAxle = Bike->GetRearAxleLocation() - BB;
+	const FVector HeadTop = Bike->GetHeadAxis()->GetComponentLocation() - BB;
+	const float Wheelbase = FrontAxle.X - RearAxle.X;
+	const float Chainstay = RearAxle.Size();
 	const float HeadAngle = FMath::RadiansToDegrees(FMath::Atan2(SteeringAxis(*Bike).Z, -SteeringAxis(*Bike).X));
-	AddInfo(FString::Printf(TEXT("Wheelbase %.1f cm, head angle %.1f deg, BB %.1f cm below the rear axle and %.1f cm below the front axle"),
-		Wheelbase, HeadAngle, RearAxle.Z - BB.Z, FrontAxle.Z - BB.Z));
-	TestTrue(TEXT("Wheelbase is 127-131 cm"), FMath::IsWithin(Wheelbase, 127.f, 131.f));
-	TestTrue(TEXT("Head angle is 63.5 deg"), FMath::IsNearlyEqual(HeadAngle, 63.5f, 0.05f));
-	TestTrue(TEXT("Both axles are level within 1 cm"), FMath::Abs(FrontAxle.Z - RearAxle.Z) < 1.f);
-	TestTrue(TEXT("Axles in the bike's middle plane"), FMath::IsNearlyZero(FrontAxle.Y - BB.Y, 0.01f) && FMath::IsNearlyZero(RearAxle.Y - BB.Y, 0.01f));
+	const float FrontGround = FrontAxle.Z - (Front->TyreMajorRadius + Front->TyreMinorRadius);
+	const float RearGround = RearAxle.Z - (Rear->TyreMajorRadius + Rear->TyreMinorRadius);
+	AddInfo(FString::Printf(TEXT("Reach %.1f, stack %.1f, head angle %.2f, chainstay %.1f, wheelbase %.1f, front centre %.1f, BB drop %.1f, BB height %.1f (cm)"),
+		HeadTop.X, HeadTop.Z, HeadAngle, Chainstay, Wheelbase, FrontAxle.X, FrontAxle.Z, -FrontGround));
+	TestTrue(TEXT("Reach 474 mm"), FMath::IsNearlyEqual(HeadTop.X, 47.4f, 0.3f));
+	TestTrue(TEXT("Stack 638 mm"), FMath::IsNearlyEqual(HeadTop.Z, 63.8f, 0.3f));
+	TestTrue(TEXT("Head angle 62.9 deg"), FMath::IsNearlyEqual(HeadAngle, 62.9f, 0.2f));
+	TestTrue(TEXT("Chainstay 456 mm"), FMath::IsNearlyEqual(Chainstay, 45.6f, 0.3f));
+	TestTrue(TEXT("Wheelbase 1303 mm"), FMath::IsNearlyEqual(Wheelbase, 130.3f, 0.3f));
+	TestTrue(TEXT("Front centre 847 mm"), FMath::IsNearlyEqual(FrontAxle.X, 84.7f, 0.3f));
+	TestTrue(TEXT("BB drop 19 mm below the front axle"), FMath::IsNearlyEqual(FrontAxle.Z, 1.9f, 0.3f));
+	TestTrue(TEXT("BB height 355 mm"), FMath::IsNearlyEqual(-FrontGround, 35.55f, 0.3f));
+	TestTrue(TEXT("Both tyres stand on the same ground"), FMath::IsNearlyEqual(FrontGround, RearGround, 0.3f));
+	TestTrue(TEXT("Axles in the bike's middle plane"), FMath::IsNearlyZero(FrontAxle.Y, 0.01f) && FMath::IsNearlyZero(RearAxle.Y, 0.01f));
 	TestTrue(TEXT("Front wheel stands upright"), FMath::IsNearlyEqual(Front->GetActorRightVector().Y, 1.f, 1e-3f));
 
-	// The rear shock goes between these two points in B4: 250 mm eye to eye.
-	const float ShockLength = FVector::Dist(Bike->GetShockMountFrame()->GetComponentLocation(), Bike->GetShockMountSwingarm()->GetComponentLocation());
-	AddInfo(FString::Printf(TEXT("Shock mounts %.1f cm apart"), ShockLength));
-	TestTrue(TEXT("Shock mounts fit a 250 mm shock"), FMath::IsNearlyEqual(ShockLength, 25.f, 0.1f));
-	TestTrue(TEXT("Swingarm shock mount moves with the swingarm"), Bike->GetShockMountSwingarm()->GetAttachParent() == Bike->GetMainPivot());
-	TestTrue(TEXT("Rear wheel hangs off the main pivot"), Rear->GetAttachParentActor() == Bike
-		&& Rear->GetRootComponent()->GetAttachParent()->GetAttachParent() == Bike->GetMainPivot());
+	// The rear shock goes between these two points in B4: 250 mm eye to eye, driven by the lower link.
+	AddInfo(FString::Printf(TEXT("Shock mounts %.2f cm apart"), Bike->GetShockLength()));
+	TestTrue(TEXT("Shock mounts fit a 250 mm shock"), FMath::IsNearlyEqual(Bike->GetShockLength(), 25.f, 0.1f));
+	TestTrue(TEXT("Lower link drives the shock"), Bike->GetShockMountLink()->GetAttachParent() == Bike->GetLowerLink());
+	TestTrue(TEXT("Rear wheel hangs off the rear triangle"), Rear->GetAttachParentActor() == Bike
+		&& Rear->GetRootComponent()->GetAttachParent()->GetAttachParent() == Bike->GetSwingarm());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyLinkageTest, "RidgeDrop.Assembly.TwinLinkRearSuspension",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyLinkageTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+
+	const FVector AxleRest = Bike->GetRearAxleLocation();
+	const FVector FrontRest = Bike->GetFrontAxleLocation();
+	const FTransform HeadTubeRest = Bike->GetHeadTube()->GetComponentTransform();
+	float WorstGap = 0.f;
+	float LastRise = -1.f;
+	float LastShock = 100.f;
+	bool bSmooth = true;
+	bool bCounterRotate = true;
+	for (int32 Step = 0; Step <= 20; ++Step)
+	{
+		const float Compression = Step / 20.f;
+		Bike->RearCompression = Compression;
+		Bike->UpdatePose();
+
+		// The four-bar must stay closed: each link's rear end meets the rear triangle's joint.
+		WorstGap = FMath::Max(WorstGap, FVector::Dist(Bike->GetLowerLinkRearEnd()->GetComponentLocation(), Bike->GetSwingarmLowerPivot()->GetComponentLocation()));
+		WorstGap = FMath::Max(WorstGap, FVector::Dist(Bike->GetUpperLinkRearEnd()->GetComponentLocation(), Bike->GetSwingarmUpperPivot()->GetComponentLocation()));
+
+		const float Rise = Bike->GetRearAxleLocation().Z - AxleRest.Z;
+		const float Shock = Bike->GetShockLength();
+		bSmooth &= Rise > LastRise && Shock < LastShock + 1e-4f;
+		LastRise = Rise;
+		LastShock = Shock;
+
+		if (Step > 0)
+		{
+			// VPP: the two links turn in opposite directions.
+			const float Lower = Bike->GetLowerLink()->GetRelativeRotation().Pitch;
+			const float Upper = Bike->GetUpperLink()->GetRelativeRotation().Pitch;
+			bCounterRotate &= Lower * Upper < 0.f;
+		}
+		if (Step == 4 || Step == 10 || Step == 20)
+		{
+			AddInfo(FString::Printf(TEXT("Rear %3.0f%%: axle up %.1f cm, back %.1f cm; shock %.2f cm; lower link %.1f deg, upper link %.1f deg"),
+				Compression * 100.f, Rise, AxleRest.X - Bike->GetRearAxleLocation().X, Shock,
+				Bike->GetLowerLink()->GetRelativeRotation().Pitch, Bike->GetUpperLink()->GetRelativeRotation().Pitch));
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Worst gap in the linkage: %.4f cm"), WorstGap));
+	TestTrue(TEXT("Linkage stays joined at every point of travel"), WorstGap < 0.01f);
+	TestTrue(TEXT("Axle rises and the shock shortens smoothly all the way"), bSmooth);
+	TestTrue(TEXT("Rear wheel travel is 208 mm"), FMath::IsNearlyEqual(LastRise, 20.8f, 0.3f));
+	TestTrue(TEXT("Shock goes from 250 to 175 mm (75 mm stroke)"), FMath::IsNearlyEqual(LastShock, 17.5f, 0.2f));
+	TestTrue(TEXT("Upper and lower links turn in opposite directions"), bCounterRotate);
+	TestTrue(TEXT("Front triangle did not move"), Bike->GetHeadTube()->GetComponentTransform().Equals(HeadTubeRest, 1e-3f));
+	TestTrue(TEXT("Front wheel did not move"), Bike->GetFrontAxleLocation().Equals(FrontRest, 1e-3f));
 	return true;
 }
 
@@ -204,8 +277,9 @@ bool FRidgeAssemblyTestMotionTest::RunTest(const FString& Parameters)
 	}
 
 	const FVector Straight = Bike->GetFrontAxleLocation();
+	const FVector RearRest = Bike->GetRearAxleLocation();
 	Bike->bTestMotion = true;
-	// Two seconds in: bars a quarter of the way through their sway, fork fully compressed.
+	// Two seconds in: bars a quarter of the way through their sway, fork fully compressed, rear three-quarters in.
 	for (int32 Step = 0; Step < 20; ++Step)
 	{
 		Bike->Tick(0.1f);
@@ -214,7 +288,8 @@ bool FRidgeAssemblyTestMotionTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("After 2 s of test motion the front axle moved %.1f cm"), FVector::Dist(Straight, Moved)));
 	TestTrue(TEXT("Test motion turns the bars"), FMath::Abs(Moved.Y - Straight.Y) > 1.f);
 	TestTrue(TEXT("Test motion compresses the fork"), ((Moved - Straight) | SteeringAxis(*Bike)) > 15.f);
-	TestTrue(TEXT("Test motion leaves the settings alone"), Bike->SteerAngle == 0.f && Bike->ForkCompression == 0.f);
+	TestTrue(TEXT("Test motion works the rear suspension"), Bike->GetRearAxleLocation().Z - RearRest.Z > 10.f);
+	TestTrue(TEXT("Test motion leaves the settings alone"), Bike->SteerAngle == 0.f && Bike->ForkCompression == 0.f && Bike->RearCompression == 0.f);
 	return true;
 }
 
