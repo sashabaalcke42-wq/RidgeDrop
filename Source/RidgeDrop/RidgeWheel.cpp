@@ -126,17 +126,17 @@ void ARidgeWheel::SetSpinAngle(float Degrees)
 
 void ARidgeWheel::ApplyWheelSizePreset()
 {
-	// Rim sizes come from the bead seat diameter (62.2 cm for 29", 58.4 cm for 27.5");
-	// the tyre is a 2.5" DH tyre on each (749 mm and 716 mm across).
+	// Rim sizes come from the bead seat diameter (62.2 cm for 29", 58.4 cm for 27.5") and the spokes end at the
+	// rim's ERD (600 and 565 mm); the tyre is a 2.5" DH tyre on each (749 mm and 716 mm across).
 	if (WheelSize == ERidgeWheelSize::Size275)
 	{
-		RimRadius = 27.6f;
+		RimRadius = 28.25f;
 		RimMajorRadius = 28.7f;
 		TyreMajorRadius = 32.6f;
 	}
 	else
 	{
-		RimRadius = 29.5f;
+		RimRadius = 30.f;
 		RimMajorRadius = 30.6f;
 		TyreMajorRadius = 34.25f;
 	}
@@ -147,12 +147,14 @@ void ARidgeWheel::ApplyWheelSizePreset()
 
 void ARidgeWheel::ApplyPositionPreset()
 {
-	// DH hub spacing: 110 mm front, 157 mm rear. The rear hub is wider so its flanges and rotor sit further out.
+	// DH hub spacing: 110 mm front, 157 mm rear. The rear hub is wider so its rotor sits further out, and its wheel is
+	// dished: the drive-side flange sits closer to the middle to make room for the cassette.
 	if (Position == ERidgeWheelPosition::Rear)
 	{
 		AxleLength = 15.7f;
 		HubWidth = 12.5f;
-		SpokeFlangeOffset = 3.5f;
+		LeftFlangeOffset = 3.4f;
+		RightFlangeOffset = 2.2f;
 		RotorDiameter = 20.f;
 		RotorOffset = 5.5f;
 	}
@@ -160,7 +162,8 @@ void ARidgeWheel::ApplyPositionPreset()
 	{
 		AxleLength = 11.f;
 		HubWidth = 8.f;
-		SpokeFlangeOffset = 2.5f;
+		LeftFlangeOffset = 2.6f;
+		RightFlangeOffset = 3.f;
 		RotorDiameter = 20.3f;
 		RotorOffset = 3.5f;
 	}
@@ -177,30 +180,39 @@ void ARidgeWheel::PlaceHubParts()
 	Rotor->SetRelativeScale3D(FVector(RotorDiameter, RotorDiameter, RotorThickness) / RidgeWheel::CylinderSize);
 }
 
-void ARidgeWheel::SetOwnPartsVisible(bool bVisible)
+void ARidgeWheel::SetOwnPartsVisible(bool bVisible, bool bKeepSpokesAndRim)
 {
-	for (UPrimitiveComponent* Part : { static_cast<UPrimitiveComponent*>(Axle.Get()), static_cast<UPrimitiveComponent*>(Hub.Get()), static_cast<UPrimitiveComponent*>(Spokes.Get()),
-		static_cast<UPrimitiveComponent*>(Rim.Get()), static_cast<UPrimitiveComponent*>(Tyre.Get()), static_cast<UPrimitiveComponent*>(Rotor.Get()) })
+	for (UPrimitiveComponent* Part : { static_cast<UPrimitiveComponent*>(Axle.Get()), static_cast<UPrimitiveComponent*>(Hub.Get()),
+		static_cast<UPrimitiveComponent*>(Tyre.Get()), static_cast<UPrimitiveComponent*>(Rotor.Get()) })
 	{
 		Part->SetVisibility(bVisible);
 	}
+	Spokes->SetVisibility(bVisible || bKeepSpokesAndRim);
+	Rim->SetVisibility(bVisible || bKeepSpokesAndRim);
 }
 
 void ARidgeWheel::BuildSpokes()
 {
 	Spokes->ClearInstances();
 
+	// Laced like a real wheel: the rim holes are evenly spaced and alternate between the left and right hub flanges.
+	// On each flange the spokes alternate leading and trailing, and each leaves the hub LacingCross hole-spacings
+	// round from its rim hole (forwards or backwards), so it crosses that many spokes from its own flange on the way.
 	const int32 Count = FMath::Max(SpokeCount, 0);
+	const int32 PerFlange = FMath::Max(Count / 2, 1);
+	const float HoleStep = 360.f / PerFlange;
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
-		// Each spoke points straight out from the axle at an even angle around the wheel (in the XZ plane).
-		const float Angle = FMath::DegreesToRadians(Index * 360.f / Count);
-		const FVector Out(FMath::Cos(Angle), 0.f, FMath::Sin(Angle));
+		const bool bLeft = Index % 2 == 0;
+		const int32 OnFlange = Index / 2;
+		const float Way = OnFlange % 2 == 0 ? 1.f : -1.f;
 
-		// Alternate spokes start on the left and right hub flanges and meet in the middle of the rim.
-		const float Side = (Index % 2 == 0) ? 1.f : -1.f;
-		const FVector HubEnd = Out * HubRadius + FVector(0.f, Side * SpokeFlangeOffset, 0.f);
-		const FVector RimEnd = Out * RimRadius;
+		const float RimAngle = FMath::DegreesToRadians(Index * 360.f / Count);
+		const float HubAngle = FMath::DegreesToRadians(Index * 360.f / Count + Way * LacingCross * HoleStep);
+
+		// Each spoke runs straight from its flange hole (off to the side of the rim) to its hole in the middle of the rim.
+		const FVector HubEnd(FMath::Cos(HubAngle) * HubRadius, bLeft ? -LeftFlangeOffset : RightFlangeOffset, FMath::Sin(HubAngle) * HubRadius);
+		const FVector RimEnd(FMath::Cos(RimAngle) * RimRadius, 0.f, FMath::Sin(RimAngle) * RimRadius);
 		const FVector Span = RimEnd - HubEnd;
 
 		const FTransform SpokeTransform(
@@ -288,7 +300,8 @@ void ARidgeWheel::ApplyColours()
 
 	Tyre->SetMaterial(0, TyreMaterial);
 	Rim->SetMaterial(0, RimMaterial);
-	Spokes->SetMaterial(0, MetalMaterial);
+	// DH wheels run black spokes.
+	Spokes->SetMaterial(0, RimMaterial);
 	Hub->SetMaterial(0, MetalMaterial);
 	Axle->SetMaterial(0, MetalMaterial);
 	Rotor->SetMaterial(0, MetalMaterial);

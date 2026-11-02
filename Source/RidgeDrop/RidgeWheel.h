@@ -74,21 +74,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "3", ClampMax = "72"))
 	int32 SpokeCount = 32;
 
-	/** Where the spokes start, measured from the axle (cm). */
+	/** Radius of the circle of spoke holes on each hub flange (cm): half the flange's PCD, 58 mm on a DH hub. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "0.5"))
-	float HubRadius = 3.f;
+	float HubRadius = 2.9f;
 
-	/** Where the spokes end, inside the rim (cm). */
+	/** Where the spokes end in the rim (cm): half the rim's ERD, 600 mm for 29" and 565 mm for 27.5". */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "1"))
-	float RimRadius = 29.5f;
+	float RimRadius = 30.f;
+
+	/**
+	 * How many other spokes from the same flange each spoke crosses: 0 = radial, 3 = the usual "3-cross" of a DH
+	 * wheel. Each flange's spokes alternate leading and trailing, and leave the hub this many hole-spacings round.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "0", ClampMax = "4"))
+	int32 LacingCross = 3;
 
 	/** Spoke diameter (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "0.05"))
 	float SpokeThickness = 0.2f;
 
-	/** How far the spokes are pushed sideways at the hub, alternating left and right like the two hub flanges (cm). 0 = all in one plane. */
+	/**
+	 * How far each hub flange sits from the middle of the rim (cm), left (brake side) and right (drive side). The
+	 * spokes alternate between them round the rim. A rear wheel is "dished": its drive-side flange sits closer in.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "0"))
-	float SpokeFlangeOffset = 2.5f;
+	float LeftFlangeOffset = 2.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "0"))
+	float RightFlangeOffset = 3.f;
 
 	/** Rim ring: distance from the axle to the middle of the rim tube, and the tube's radius (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "1"))
@@ -135,8 +148,11 @@ public:
 	UProceduralMeshComponent* GetTyre() const { return Tyre; }
 	UStaticMeshComponent* GetRotor() const { return Rotor; }
 
-	/** Shows or hides the wheel's own greybox parts, e.g. when other meshes are fixed to its Spin pivot instead. */
-	void SetOwnPartsVisible(bool bVisible);
+	/**
+	 * Shows or hides the wheel's own greybox parts, e.g. when other meshes are fixed to its Spin pivot instead.
+	 * bKeepSpokesAndRim leaves the laced spokes and the rim showing.
+	 */
+	void SetOwnPartsVisible(bool bVisible, bool bKeepSpokesAndRim = false);
 
 	/** Sets the rim, tyre and spoke sizes for WheelSize. Runs on its own when WheelSize changes. */
 	void ApplyWheelSizePreset();

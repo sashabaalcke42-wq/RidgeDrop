@@ -39,14 +39,42 @@ namespace RidgeWheelTest
 		}
 	};
 
-	/** Angle of a spoke around the axle, in degrees from 0 to 360, taken from where it sits. */
-	float SpokeAngle(const UInstancedStaticMeshComponent& Spokes, int32 Index)
+	/** A spoke's two ends, in the wheel's space: its hub end (near the axle) and its rim end. */
+	void SpokeEnds(const UInstancedStaticMeshComponent& Spokes, int32 Index, FVector& OutHub, FVector& OutRim)
 	{
+		// The spoke runs along its own Z axis, so its ends are half its length out from its middle.
 		FTransform Instance;
 		Spokes.GetInstanceTransform(Index, Instance, false);
-		const FVector Location = Instance.GetLocation();
-		float Degrees = FMath::RadiansToDegrees(FMath::Atan2(Location.Z, Location.X));
+		const FVector A = Instance.TransformPosition(FVector(0.f, 0.f, 50.f));
+		const FVector B = Instance.TransformPosition(FVector(0.f, 0.f, -50.f));
+		const bool bAOut = FVector(A.X, 0.f, A.Z).Size() > FVector(B.X, 0.f, B.Z).Size();
+		OutRim = bAOut ? A : B;
+		OutHub = bAOut ? B : A;
+	}
+
+	float AngleOf(const FVector& Point)
+	{
+		const float Degrees = FMath::RadiansToDegrees(FMath::Atan2(Point.Z, Point.X));
 		return Degrees < 0.f ? Degrees + 360.f : Degrees;
+	}
+
+	/** Angle of a spoke's rim hole around the axle, in degrees from 0 to 360. */
+	float SpokeAngle(const UInstancedStaticMeshComponent& Spokes, int32 Index)
+	{
+		FVector Hub, Rim;
+		SpokeEnds(Spokes, Index, Hub, Rim);
+		return AngleOf(Rim);
+	}
+
+	/** Do two spokes cross, seen side-on (projected onto the wheel's plane)? Sharing an end does not count. */
+	bool SpokesCross(const FVector& A0, const FVector& A1, const FVector& B0, const FVector& B1)
+	{
+		auto Side = [](const FVector& P, const FVector& Q, const FVector& R) { return (Q.X - P.X) * (R.Z - P.Z) - (Q.Z - P.Z) * (R.X - P.X); };
+		const float D1 = Side(A0, A1, B0);
+		const float D2 = Side(A0, A1, B1);
+		const float D3 = Side(B0, B1, A0);
+		const float D4 = Side(B0, B1, A1);
+		return D1 * D2 < 0.f && D3 * D4 < 0.f;
 	}
 }
 
@@ -96,21 +124,97 @@ bool FRidgeWheelSpokeLayoutTest::RunTest(const FString& Parameters)
 		const float Gap = FMath::Fmod(SpokeAngle(Spokes, (Index + 1) % Count) - SpokeAngle(Spokes, Index) + 360.f, 360.f);
 		WorstGapError = FMath::Max(WorstGapError, FMath::Abs(Gap - Step));
 
-		// The spoke runs along its own Z axis, so its far end is half its length out from its middle.
-		FTransform Instance;
-		Spokes.GetInstanceTransform(Index, Instance, false);
-		const FVector Tip = Instance.TransformPosition(FVector(0.f, 0.f, 50.f));
-		const FVector Root = Instance.TransformPosition(FVector(0.f, 0.f, -50.f));
-		const float Outer = FMath::Max(FVector(Tip.X, 0.f, Tip.Z).Size(), FVector(Root.X, 0.f, Root.Z).Size());
-		const float Inner = FMath::Min(FVector(Tip.X, 0.f, Tip.Z).Size(), FVector(Root.X, 0.f, Root.Z).Size());
+		FVector Hub, Rim;
+		SpokeEnds(Spokes, Index, Hub, Rim);
+		const float Outer = FVector(Rim.X, 0.f, Rim.Z).Size();
+		const float Inner = FVector(Hub.X, 0.f, Hub.Z).Size();
 		WorstLengthError = FMath::Max(WorstLengthError, FMath::Max(FMath::Abs(Outer - Wheel->RimRadius), FMath::Abs(Inner - Wheel->HubRadius)));
 	}
 	AddInfo(FString::Printf(TEXT("%d spokes, every %.2f deg: worst gap error %.4f deg, worst end error %.4f cm"), Count, Step, WorstGapError, WorstLengthError));
-	TestTrue(TEXT("Spokes are evenly spaced"), WorstGapError < 0.01f);
+	TestTrue(TEXT("Rim holes are evenly spaced"), WorstGapError < 0.01f);
 	TestTrue(TEXT("Spokes run from the hub to the rim"), WorstLengthError < 0.01f);
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelLacingTest, "RidgeDrop.Wheel.ThreeCrossLacing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeWheelLacingTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	for (const ERidgeWheelPosition Position : { ERidgeWheelPosition::Front, ERidgeWheelPosition::Rear })
+	{
+		ARidgeWheel* Wheel = Scratch.SpawnWheel();
+		if (!TestNotNull(TEXT("Wheel spawned"), Wheel))
+		{
+			return false;
+		}
+		Wheel->Position = Position;
+		Wheel->OnConstruction(Wheel->GetActorTransform());
+		const TCHAR* Which = Position == ERidgeWheelPosition::Front ? TEXT("front") : TEXT("rear");
+
+		const UInstancedStaticMeshComponent& Spokes = *Wheel->GetSpokes();
+		const int32 Count = Spokes.GetInstanceCount();
+		TArray<FVector> Hubs, Rims;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			SpokeEnds(Spokes, Index, Hubs.AddDefaulted_GetRef(), Rims.AddDefaulted_GetRef());
+		}
+
+		// Standard spoke length: sqrt(d^2 + R^2 + r^2 - 2 R r cos(720 x X / N)), R = ERD / 2, r = flange PCD / 2,
+		// d = the flange's distance from the middle of the rim, X = crosses, N = spokes.
+		const float Cross = FMath::DegreesToRadians(720.f * Wheel->LacingCross / Count);
+		auto Expected = [Wheel, Cross](float FlangeOffset)
+		{
+			return FMath::Sqrt(FMath::Square(FlangeOffset) + FMath::Square(Wheel->RimRadius) + FMath::Square(Wheel->HubRadius)
+				- 2.f * Wheel->RimRadius * Wheel->HubRadius * FMath::Cos(Cross));
+		};
+
+		int32 WrongCrossings = 0;
+		float WorstLength = 0.f;
+		int32 LeftCount = 0;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const bool bLeft = Hubs[Index].Y < 0.f;
+			LeftCount += bLeft ? 1 : 0;
+			int32 Crossings = 0;
+			for (int32 Other = 0; Other < Count; ++Other)
+			{
+				if (Other != Index && (Hubs[Other].Y < 0.f) == bLeft && SpokesCross(Hubs[Index], Rims[Index], Hubs[Other], Rims[Other]))
+				{
+					++Crossings;
+				}
+			}
+			WrongCrossings += Crossings != Wheel->LacingCross ? 1 : 0;
+			const float Length = FVector::Dist(Hubs[Index], Rims[Index]);
+			WorstLength = FMath::Max(WorstLength, FMath::Abs(Length - Expected(bLeft ? Wheel->LeftFlangeOffset : Wheel->RightFlangeOffset)));
+		}
+		AddInfo(FString::Printf(TEXT("%s: %d spokes (%d left), %d-cross; spoke lengths %.1f mm left / %.1f mm right; worst length error %.3f mm; %d spokes with the wrong number of crossings"),
+			Which, Count, LeftCount, Wheel->LacingCross, Expected(Wheel->LeftFlangeOffset) * 10.f, Expected(Wheel->RightFlangeOffset) * 10.f, WorstLength * 10.f, WrongCrossings));
+		TestEqual(*FString::Printf(TEXT("%s: 32 spokes"), Which), Count, 32);
+		TestEqual(*FString::Printf(TEXT("%s: 16 spokes on each flange"), Which), LeftCount, 16);
+		TestEqual(*FString::Printf(TEXT("%s: every spoke crosses exactly 3 from its own flange"), Which), WrongCrossings, 0);
+		TestTrue(*FString::Printf(TEXT("%s: spoke lengths within 1 mm of the spoke formula"), Which), WorstLength < 0.1f);
+		if (Position == ERidgeWheelPosition::Rear)
+		{
+			TestTrue(TEXT("Rear wheel is dished: drive-side flange closer to the middle"), Wheel->RightFlangeOffset < Wheel->LeftFlangeOffset);
+		}
+
+		// The spokes turn with the wheel.
+		const FVector Before = Spokes.GetComponentTransform().TransformPosition(Rims[0]);
+		Wheel->Tick(0.25f);
+		const FVector After = Spokes.GetComponentTransform().TransformPosition(Rims[0]);
+		TestTrue(*FString::Printf(TEXT("%s: spokes turn with the wheel"), Which), FVector::Dist(Before, After) > 10.f);
+
+		// Radial lacing: no crossings at all.
+		Wheel->LacingCross = 0;
+		Wheel->OnConstruction(Wheel->GetActorTransform());
+		FVector H0, R0;
+		SpokeEnds(Spokes, 0, H0, R0);
+		TestTrue(*FString::Printf(TEXT("%s: radial spokes point straight out"), Which), FMath::Abs(FMath::FindDeltaAngleDegrees(AngleOf(H0), AngleOf(R0))) < 0.01f);
+	}
+	return true;
+}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelSizeTest, "RidgeDrop.Wheel.RimAndTyreAreTheRightSize",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
@@ -257,7 +361,7 @@ bool FRidgeWheelPresetsTest::RunTest(const FString& Parameters)
 	Rebuild();
 	AddInfo(FString::Printf(TEXT("27.5\": tyre %.1f cm across"), TyreDiameter()));
 	TestTrue(TEXT("27.5\" tyre is 716 mm across (27.5 x 2.5)"), FMath::IsNearlyEqual(TyreDiameter(), 71.6f, 0.05f));
-	TestTrue(TEXT("27.5\" spokes end at the smaller rim"), FMath::IsNearlyEqual(Wheel->RimRadius, 27.6f, 0.01f));
+	TestTrue(TEXT("27.5\" spokes end at the smaller rim (565 mm ERD)"), FMath::IsNearlyEqual(Wheel->RimRadius, 28.25f, 0.01f));
 
 	// A preset only overwrites sizes when it changes: a hand-tuned tyre survives a rebuild.
 	Wheel->TyreMinorRadius = 3.6f;

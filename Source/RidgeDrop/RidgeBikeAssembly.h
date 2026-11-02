@@ -75,6 +75,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry")
 	ERidgeWheelSize RearWheelSize = ERidgeWheelSize::Size275;
 
+	/**
+	 * Size of the frame and fork (front triangle, links, rear triangle, shock, fork) against the reference model.
+	 * 0.993 brings the model's geometry closest to the published size L figures (reach 476 / 474, wheelbase 1301 / 1303,
+	 * stack 651 / 638 mm) while keeping the head angle within 0.2 degrees; the cockpit, wheels and rotors keep their
+	 * real sizes. All Linkage points and the Geometry lengths above are given at the model's size and scaled by this.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "0.95", ClampMax = "1.05"))
+	float FrameScale = 0.993f;
+
+	/** Brake rotor diameters (cm). The model's rotors are 181 mm; they are enlarged to these and the calipers moved out to match. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "14", ClampMax = "23"))
+	float FrontRotorDiameter = 20.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "14", ClampMax = "23"))
+	float RearRotorDiameter = 20.f;
+
 	/** Crank length (cm). The model's arms are 18.4 cm; a DH bike runs 16.5, so the arms are shortened to this. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "15", ClampMax = "19"))
 	float CrankLength = 16.5f;
@@ -215,7 +231,9 @@ private:
 	/** Unit vector up the steering axis, and the one at right angles to it pointing forward, in frame space. */
 	FVector SteeringUp() const;
 	FVector SteeringForward() const;
-	FVector HeadTubeTop() const { return FVector(Reach, 0.f, Stack); }
+	/** A point given at the model's size, at the frame's size (in the bike's side plane). */
+	FVector Scaled(const FVector& Point) const { return FVector(Point.X, 0.f, Point.Z) * FrameScale; }
+	FVector HeadTubeTop() const { return FVector(Reach, 0.f, Stack) * FrameScale; }
 	FTransform HeadAxisTransform() const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> BottomBracket;
