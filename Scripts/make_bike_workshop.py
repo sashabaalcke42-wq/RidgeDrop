@@ -10,9 +10,9 @@ MAP_PATH = "/Game/Maps/Test/L_BikeWorkshop"
 TEMPLATE = "/Engine/Maps/Templates/Template_Default"
 CUBE = "/Engine/BasicShapes/Cube.Cube"
 
-# The bike's origin is its bottom bracket, 1.9 cm below the front axle. With a 75 cm front tyre that puts it
-# 35.55 cm off the floor, the reference bike's BB height.
-BIKE_HEIGHT = 35.55
+# The bike's origin is its bottom bracket, 1.2 cm below the front axle. With a 75 cm front tyre that puts it
+# 36.3 cm off the floor.
+BIKE_HEIGHT = 36.3
 
 level_subsystem = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 actor_subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)

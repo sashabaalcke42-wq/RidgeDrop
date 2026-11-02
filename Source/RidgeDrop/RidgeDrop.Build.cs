@@ -16,7 +16,9 @@ public class RidgeDrop : ModuleRules
 			"PhysicsCore",
 			"Chaos",
 			// Generated meshes: the wheel's rim and tyre rings.
-			"ProceduralMeshComponent"
+			"ProceduralMeshComponent",
+			// Finding the imported reference model's parts.
+			"AssetRegistry"
 		});
 
 		// The automatic tests drive Play-In-Editor, which lives in the editor-only UnrealEd module.

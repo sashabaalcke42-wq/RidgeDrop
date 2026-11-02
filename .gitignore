@@ -72,3 +72,7 @@ Plugins/**/Intermediate/*
 
 # Cache files for the editor to use
 DerivedDataCache/*
+
+# Reference photos and third-party models: not ours to publish
+Reference/
+Content/ThirdParty/

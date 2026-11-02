@@ -7,6 +7,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "RidgeWheel.h"
 
 // These spawn the greybox bike in an empty throwaway world (no map, no Play) and check its shape and moving parts.
@@ -28,8 +29,9 @@ namespace RidgeBikeAssemblyTest
 
 		~FScratchWorld()
 		{
-			GEngine->DestroyWorldContext(World);
+			// Destroy the world while it still has its context, so its child actors (the wheels) can be torn down.
 			World->DestroyWorld(false);
+			GEngine->DestroyWorldContext(World);
 		}
 
 		ARidgeBikeAssembly* SpawnBike() const
@@ -83,7 +85,8 @@ bool FRidgeAssemblyGeometryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Front wheel is 29 inch"), Front->WheelSize == ERidgeWheelSize::Size29);
 	TestTrue(TEXT("Rear wheel is 27.5 inch (mullet, as size L of the reference bike)"), Rear->WheelSize == ERidgeWheelSize::Size275);
 
-	// Reference: size L, mid setting, of the V10-referenced DH frame (published geometry, mm).
+	// Reference: measured from the V10-referenced reference model (cm). Published size L figures for comparison:
+	// reach 47.4, stack 63.8, head angle 62.9, chainstay 45.6, wheelbase 130.3, front centre 84.7, BB drop 1.9, BB height 35.55.
 	const FVector BB = Bike->GetActorLocation();
 	const FVector FrontAxle = Bike->GetFrontAxleLocation() - BB;
 	const FVector RearAxle = Bike->GetRearAxleLocation() - BB;
@@ -95,21 +98,23 @@ bool FRidgeAssemblyGeometryTest::RunTest(const FString& Parameters)
 	const float RearGround = RearAxle.Z - (Rear->TyreMajorRadius + Rear->TyreMinorRadius);
 	AddInfo(FString::Printf(TEXT("Reach %.1f, stack %.1f, head angle %.2f, chainstay %.1f, wheelbase %.1f, front centre %.1f, BB drop %.1f, BB height %.1f (cm)"),
 		HeadTop.X, HeadTop.Z, HeadAngle, Chainstay, Wheelbase, FrontAxle.X, FrontAxle.Z, -FrontGround));
-	TestTrue(TEXT("Reach 474 mm"), FMath::IsNearlyEqual(HeadTop.X, 47.4f, 0.3f));
-	TestTrue(TEXT("Stack 638 mm"), FMath::IsNearlyEqual(HeadTop.Z, 63.8f, 0.3f));
-	TestTrue(TEXT("Head angle 62.9 deg"), FMath::IsNearlyEqual(HeadAngle, 62.9f, 0.2f));
-	TestTrue(TEXT("Chainstay 456 mm"), FMath::IsNearlyEqual(Chainstay, 45.6f, 0.3f));
-	TestTrue(TEXT("Wheelbase 1303 mm"), FMath::IsNearlyEqual(Wheelbase, 130.3f, 0.3f));
-	TestTrue(TEXT("Front centre 847 mm"), FMath::IsNearlyEqual(FrontAxle.X, 84.7f, 0.3f));
-	TestTrue(TEXT("BB drop 19 mm below the front axle"), FMath::IsNearlyEqual(FrontAxle.Z, 1.9f, 0.3f));
-	TestTrue(TEXT("BB height 355 mm"), FMath::IsNearlyEqual(-FrontGround, 35.55f, 0.3f));
+	TestTrue(TEXT("Reach matches the model (47.9)"), FMath::IsNearlyEqual(HeadTop.X, 47.88f, 0.3f));
+	TestTrue(TEXT("Stack matches the model (65.6)"), FMath::IsNearlyEqual(HeadTop.Z, 65.64f, 0.3f));
+	TestTrue(TEXT("Head angle matches the model (62.7)"), FMath::IsNearlyEqual(HeadAngle, 62.67f, 0.2f));
+	TestTrue(TEXT("Chainstay matches the model (45.7)"), FMath::IsNearlyEqual(Chainstay, 45.74f, 0.3f));
+	TestTrue(TEXT("Wheelbase matches the model (131.0)"), FMath::IsNearlyEqual(Wheelbase, 131.02f, 0.3f));
+	TestTrue(TEXT("Front centre matches the model (85.3)"), FMath::IsNearlyEqual(FrontAxle.X, 85.28f, 0.3f));
+	TestTrue(TEXT("BB 1.2 cm below the front axle, as in the model"), FMath::IsNearlyEqual(FrontAxle.Z, 1.2f, 0.3f));
+	TestTrue(TEXT("BB height 36.3"), FMath::IsNearlyEqual(-FrontGround, 36.3f, 0.3f));
+	TestTrue(TEXT("Within 2 cm of the published geometry"), FMath::Abs(HeadTop.X - 47.4f) < 2.f && FMath::Abs(HeadTop.Z - 63.8f) < 2.f
+		&& FMath::Abs(Wheelbase - 130.3f) < 2.f && FMath::Abs(HeadAngle - 62.9f) < 0.5f);
 	TestTrue(TEXT("Both tyres stand on the same ground"), FMath::IsNearlyEqual(FrontGround, RearGround, 0.3f));
 	TestTrue(TEXT("Axles in the bike's middle plane"), FMath::IsNearlyZero(FrontAxle.Y, 0.01f) && FMath::IsNearlyZero(RearAxle.Y, 0.01f));
 	TestTrue(TEXT("Front wheel stands upright"), FMath::IsNearlyEqual(Front->GetActorRightVector().Y, 1.f, 1e-3f));
 
 	// The rear shock goes between these two points in B4: 250 mm eye to eye, driven by the lower link.
 	AddInfo(FString::Printf(TEXT("Shock mounts %.2f cm apart"), Bike->GetShockLength()));
-	TestTrue(TEXT("Shock mounts fit a 250 mm shock"), FMath::IsNearlyEqual(Bike->GetShockLength(), 25.f, 0.1f));
+	TestTrue(TEXT("Shock mounts are 24.7 cm apart, as in the model (a 250 mm shock at rest)"), FMath::IsNearlyEqual(Bike->GetShockLength(), 24.71f, 0.05f));
 	TestTrue(TEXT("Lower link drives the shock"), Bike->GetShockMountLink()->GetAttachParent() == Bike->GetLowerLink());
 	TestTrue(TEXT("Rear wheel hangs off the rear triangle"), Rear->GetAttachParentActor() == Bike
 		&& Rear->GetRootComponent()->GetAttachParent()->GetAttachParent() == Bike->GetSwingarm());
@@ -170,7 +175,9 @@ bool FRidgeAssemblyLinkageTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Linkage stays joined at every point of travel"), WorstGap < 0.01f);
 	TestTrue(TEXT("Axle rises and the shock shortens smoothly all the way"), bSmooth);
 	TestTrue(TEXT("Rear wheel travel is 208 mm"), FMath::IsNearlyEqual(LastRise, 20.8f, 0.3f));
-	TestTrue(TEXT("Shock goes from 250 to 175 mm (75 mm stroke)"), FMath::IsNearlyEqual(LastShock, 17.5f, 0.2f));
+	// The model's linkage only uses about 47 mm of shock stroke for 208 mm of travel (a real one uses 75 mm).
+	AddInfo(FString::Printf(TEXT("Shock stroke over the full travel: %.1f mm"), (24.71f - LastShock) * 10.f));
+	TestTrue(TEXT("Shock stroke is the model's 46-47 mm"), FMath::IsWithin(24.71f - LastShock, 4.4f, 4.9f));
 	TestTrue(TEXT("Upper and lower links turn in opposite directions"), bCounterRotate);
 	TestTrue(TEXT("Front triangle did not move"), Bike->GetHeadTube()->GetComponentTransform().Equals(HeadTubeRest, 1e-3f));
 	TestTrue(TEXT("Front wheel did not move"), Bike->GetFrontAxleLocation().Equals(FrontRest, 1e-3f));
@@ -290,6 +297,66 @@ bool FRidgeAssemblyTestMotionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Test motion compresses the fork"), ((Moved - Straight) | SteeringAxis(*Bike)) > 15.f);
 	TestTrue(TEXT("Test motion works the rear suspension"), Bike->GetRearAxleLocation().Z - RearRest.Z > 10.f);
 	TestTrue(TEXT("Test motion leaves the settings alone"), Bike->SteerAngle == 0.f && Bike->ForkCompression == 0.f && Bike->RearCompression == 0.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyReferencePartsTest, "RidgeDrop.Assembly.ReferencePartsRideOnThePivots",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyReferencePartsTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	const TArray<TObjectPtr<UStaticMeshComponent>>& Parts = Bike->GetReferenceParts();
+	if (Parts.Num() == 0)
+	{
+		AddWarning(TEXT("Reference model not imported (Content/ThirdParty/V10Ref): the bike shows greybox. Run Scripts/import_v10_reference.py."));
+		return true;
+	}
+	AddInfo(FString::Printf(TEXT("%d reference parts on the bike"), Parts.Num()));
+	TestTrue(TEXT("Frame, links, rear triangle, fork, bars and shock are all there"), Parts.Num() > 60);
+
+	TMap<const USceneComponent*, int32> PerPivot;
+	bool bAllPlainPaint = true;
+	bool bNoBadge = true;
+	for (const UStaticMeshComponent* Part : Parts)
+	{
+		PerPivot.FindOrAdd(Part->GetAttachParent())++;
+		bNoBadge &= !Part->GetStaticMesh()->GetName().Contains(TEXT("badge"));
+		for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
+		{
+			const UMaterialInterface* Paint = Part->GetMaterial(Slot);
+			bAllPlainPaint &= Paint && Paint->IsA<UMaterialInstanceDynamic>();
+		}
+	}
+	TestTrue(TEXT("No maker's badge"), bNoBadge);
+	TestTrue(TEXT("Every part painted plain (no logos from the model's textures)"), bAllPlainPaint);
+	TestTrue(TEXT("Parts ride on the lower link"), PerPivot.FindRef(Bike->GetLowerLink()) > 0);
+	TestTrue(TEXT("Parts ride on the upper link"), PerPivot.FindRef(Bike->GetUpperLink()) > 0);
+	TestTrue(TEXT("Parts ride on the rear triangle"), PerPivot.FindRef(Bike->GetSwingarm()) > 0);
+
+	// At rest each part must sit exactly where the model puts it, whichever pivot it hangs from:
+	// moving the pose and back must return every part to the same place.
+	TArray<FTransform> AtRest;
+	for (const UStaticMeshComponent* Part : Parts)
+	{
+		AtRest.Add(Part->GetComponentTransform());
+	}
+	Pose(*Bike, 30.f, 0.7f);
+	Bike->RearCompression = 0.8f;
+	Bike->UpdatePose();
+	Bike->RearCompression = 0.f;
+	Pose(*Bike, 0.f, 0.f);
+	bool bBack = true;
+	for (int32 Index = 0; Index < Parts.Num(); ++Index)
+	{
+		bBack &= Parts[Index]->GetComponentTransform().Equals(AtRest[Index], 1e-2f);
+	}
+	TestTrue(TEXT("Every part returns to its place after moving"), bBack);
 	return true;
 }
 

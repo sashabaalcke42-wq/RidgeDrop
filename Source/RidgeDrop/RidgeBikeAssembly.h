@@ -10,13 +10,14 @@ class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 
 /**
- * Greybox downhill bike put together from thin tubes and two ARidgeWheels (Bike steps B3-B3b): front triangle,
- * twin-link rear suspension, dual-crown fork, stem and bars. Purely visual; the riding physics stay in ARidgeBike for now.
+ * Downhill bike put together from two ARidgeWheels and either greybox tubes or the parts of a reference model
+ * (Bike steps B3-B3c): front triangle, twin-link rear suspension, dual-crown fork, stem and bars. Purely visual;
+ * the riding physics stay in ARidgeBike for now.
  *
- * DH frame, V10-referenced: the front triangle and wheel positions follow published size L geometry of a current
- * twin-link DH bike (mid flip-chip, 29" front / 27.5" rear). The link pivots are not published anywhere, so the
- * Linkage settings are estimates, tuned so 208 mm of wheel travel uses exactly the 75 mm stroke of a 250 mm shock
- * and the two links turn in opposite directions.
+ * DH frame, V10-referenced. The Geometry and Linkage settings are measured from a third-party reference model
+ * (Reference/V10_model, imported to /Game/ThirdParty/V10Ref): axles, bottom bracket, steerer axis, every link pivot
+ * and both shock eyes, so the model's parts line up with the pivots they turn about. That model is a stand-in for
+ * private testing only and must be replaced by our own parts before the game is shared (bUseReferenceMeshes).
  *
  * The actor's origin is the bottom bracket (crank axle). The bike faces +X, +Y is its right, +Z up.
  * Every part that moves has its own pivot:
@@ -36,30 +37,30 @@ public:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	// --- Geometry (cm and degrees). Size L, V10-referenced. ---
+	// --- Geometry (cm and degrees). Size L, V10-referenced, measured from the reference model. ---
 
 	/** Head tube angle from the ground. Lower is slacker: more stable at speed, slower to turn. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "55", ClampMax = "75"))
-	float HeadAngle = 62.9f;
+	float HeadAngle = 62.67f;
 
 	/** How far the top of the head tube is in front of the bottom bracket. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "30", ClampMax = "70"))
-	float Reach = 47.4f;
+	float Reach = 47.88f;
 
 	/** How far the top of the head tube is above the bottom bracket. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "40", ClampMax = "80"))
-	float Stack = 63.8f;
+	float Stack = 65.64f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "5", ClampMax = "25"))
-	float HeadTubeLength = 11.5f;
+	float HeadTubeLength = 11.45f;
 
 	/** Bottom bracket to rear axle, in a straight line. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "35", ClampMax = "55"))
-	float ChainstayLength = 45.6f;
+	float ChainstayLength = 45.74f;
 
 	/** How far the bottom bracket sits below the FRONT axle. With a smaller rear wheel the rear axle sits lower still. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "-5", ClampMax = "10"))
-	float BBDrop = 1.9f;
+	float BBDrop = 1.2f;
 
 	/** Actual seat tube angle from the ground (not published; estimated). The effective angle to the saddle is 77.2. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "55", ClampMax = "85"))
@@ -70,15 +71,15 @@ public:
 
 	/**
 	 * Fork length from the front axle to the bottom of the head tube, fully extended. Includes the lower headset cup,
-	 * which is why it is a little more than a 29" DH fork's own axle-to-crown. Chosen so the front axle lands 84.7 cm
-	 * in front of the bottom bracket and 1.9 cm above it, as on the reference bike.
+	 * which is why it is a little more than a 29" DH fork's own axle-to-crown. Puts the front axle where the reference
+	 * model has it: 85.3 cm in front of the bottom bracket and 1.2 cm above it.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "40", ClampMax = "70"))
-	float ForkAxleToCrown = 60.6f;
+	float ForkAxleToCrown = 62.98f;
 
 	/** How far the front axle sits in front of the steering axis (the fork's "offset" or "rake"). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "0", ClampMax = "10"))
-	float ForkOffset = 5.04f;
+	float ForkOffset = 3.65f;
 
 	/** Fork travel. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "5", ClampMax = "25"))
@@ -97,7 +98,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry")
 	ERidgeWheelSize RearWheelSize = ERidgeWheelSize::Size275;
 
-	// --- Linkage (cm, from the bottom bracket: X forward, Z up). ESTIMATED: these pivots are not published. ---
+	// --- Linkage (cm, from the bottom bracket: X forward, Z up). Measured from the reference model's bolt holes. ---
 
 	/** Rear wheel travel at full compression, measured straight up. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage", meta = (ClampMin = "5", ClampMax = "25"))
@@ -105,27 +106,27 @@ public:
 
 	/** Lower link: where it bolts to the frame, just above the bottom bracket. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
-	FVector LowerLinkFramePivot = FVector(-0.3f, 0.f, 6.6f);
+	FVector LowerLinkFramePivot = FVector(-2.34f, 0.f, 5.63f);
 
 	/** Lower link: where the rear triangle bolts to it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
-	FVector LowerLinkRearPivot = FVector(1.8f, 0.f, 12.4f);
+	FVector LowerLinkRearPivot = FVector(-6.43f, 0.f, -0.79f);
 
 	/** Lower link: where the bottom of the shock bolts to it. The lower link drives the shock. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
-	FVector LowerLinkShockMount = FVector(9.2f, 0.f, 11.73f);
+	FVector LowerLinkShockMount = FVector(-5.1f, 0.f, 10.6f);
 
 	/** Upper link: where it bolts to the seat tube. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
-	FVector UpperLinkFramePivot = FVector(-10.3f, 0.f, 28.3f);
+	FVector UpperLinkFramePivot = FVector(2.77f, 0.f, 31.51f);
 
 	/** Upper link: where the rear triangle (seatstays) bolts to it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
-	FVector UpperLinkRearPivot = FVector(-20.5f, 0.f, 28.9f);
+	FVector UpperLinkRearPivot = FVector(4.11f, 0.f, 21.49f);
 
-	/** Where the top of the shock bolts to the front triangle: 25 cm from the lower link mount, a 250 x 75 mm shock. */
+	/** Where the top of the shock bolts to the front triangle. The reference model's shock is 24.7 cm eye to eye here. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
-	FVector ShockFrameMountLocation = FVector(-1.05f, 0.f, 34.53f);
+	FVector ShockFrameMountLocation = FVector(16.38f, 0.f, 22.81f);
 
 	// --- Pose: how the moving parts sit right now. Changing these in the Details panel moves the bike at once. ---
 
@@ -145,11 +146,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pose")
 	bool bTestMotion = true;
 
+	// --- Reference model: a third-party stand-in for private testing. Replace before the game is shared. ---
+
+	/** Show the reference model's parts on the moving pivots instead of the greybox tubes. Falls back to greybox if they are not imported. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reference")
+	bool bUseReferenceMeshes = true;
+
+	/** Content folder holding the imported reference model (Scripts/import_v10_reference.py). Git-ignored. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reference")
+	FString ReferenceMeshFolder = TEXT("/Game/ThirdParty/V10Ref");
+
 	/** Moves the steering, fork and rear linkage to SteerAngle, ForkCompression and RearCompression. */
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	void UpdatePose();
 
-	/** Shock length eye to eye right now (cm): 25 fully extended, 17.5 at full travel. */
+	/** Shock length eye to eye right now (cm). */
 	UFUNCTION(BlueprintPure, Category = "Pose")
 	float GetShockLength() const;
 
@@ -168,6 +179,9 @@ public:
 	USceneComponent* GetUpperLinkRearEnd() const { return UpperLinkRearEnd; }
 	USceneComponent* GetSwingarmLowerPivot() const { return SwingarmLowerPivot; }
 	USceneComponent* GetSwingarmUpperPivot() const { return SwingarmUpperPivot; }
+
+	/** The reference model parts on the bike right now (none when showing greybox). */
+	const TArray<TObjectPtr<UStaticMeshComponent>>& GetReferenceParts() const { return ReferenceParts; }
 
 	/** Front and rear axle positions in the world. */
 	FVector GetFrontAxleLocation() const;
@@ -191,6 +205,10 @@ private:
 	void PrepareWheels();
 	void ApplyColours();
 	void ApplyPose(float Steer, float Compression, float Rear);
+	void BuildReferenceParts();
+	void ShowGreybox(bool bShow);
+	void AimShock();
+	FTransform ShockAxisTransform() const;
 	FLinkageState SolveLinkage(float LowerLinkAngle) const;
 	FLinkageState SolveForTravel(float Travel) const;
 
@@ -213,6 +231,11 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> UpperLinkRearEnd;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> SwingarmLowerPivot;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> SwingarmUpperPivot;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockAxis;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockLowerEye;
+
+	/** Reference model parts, made when the bike is built. Transient: never saved into a level. */
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> ReferenceParts;
 
 	// Front triangle
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UStaticMeshComponent> HeadTube;

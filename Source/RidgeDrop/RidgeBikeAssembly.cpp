@@ -1,5 +1,6 @@
 #include "RidgeBikeAssembly.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -25,6 +26,81 @@ namespace RidgeBikeAssembly
 	const FLinearColor StanchionColour(0.75f, 0.75f, 0.72f);
 	const FLinearColor DarkColour(0.03f, 0.03f, 0.03f);
 	const FLinearColor DebugColour(1.f, 0.85f, 0.f);
+
+	// The reference model is in metres with +Y forward; imported, it is in cm with the bike facing -Y and its bottom
+	// bracket at (0, 18.47, -19.47). A quarter turn and a shift put it in frame space (bottom bracket at the origin).
+	const FTransform ModelToFrame(FRotator(0.f, 90.f, 0.f), FVector(18.47f, 0.f, 19.47f));
+
+	/** Which moving part of the bike a reference model part rides on, and how it is coloured. */
+	enum class EReferenceGroup : uint8 { Hidden, Frame, Swingarm, LowerLink, UpperLink, Steering, ForkSlider, ShockBody, ShockLower };
+	enum class EReferenceColour : uint8 { Frame, Dark, Stanchion, Spring };
+
+	/**
+	 * Sorts the reference model's parts by their part and material names (the model's parts are mostly unnamed).
+	 * Wheels, rotors, cables, the chain and the maker's badge are hidden: the bike keeps its own ARidgeWheels.
+	 */
+	EReferenceGroup GroupFor(const FString& Name, const FString& Material, const FVector& FrameCentre, EReferenceColour& OutColour)
+	{
+		OutColour = EReferenceColour::Dark;
+		if (Material.StartsWith(TEXT("M_Wheel")) || Material.StartsWith(TEXT("M_ShimanoBrake")) || Material.StartsWith(TEXT("M_SantaCruzBadge"))
+			|| Material.StartsWith(TEXT("Cable")) || (Material.StartsWith(TEXT("M_Chain")) && !Material.StartsWith(TEXT("M_Chainguide"))))
+		{
+			return EReferenceGroup::Hidden;
+		}
+		if (Name == TEXT("Cube") || Name == TEXT("cableHoles"))
+		{
+			OutColour = EReferenceColour::Frame;
+			return EReferenceGroup::Frame;
+		}
+		if (Name == TEXT("Cube_001"))
+		{
+			OutColour = EReferenceColour::Frame;
+			return EReferenceGroup::Swingarm;
+		}
+		if (Name == TEXT("Cube_002"))
+		{
+			return EReferenceGroup::UpperLink;
+		}
+		if (Name == TEXT("Cube_003"))
+		{
+			return EReferenceGroup::LowerLink;
+		}
+		if (Material == TEXT("MetalOrange"))
+		{
+			OutColour = EReferenceColour::Spring;
+			return EReferenceGroup::ShockBody;
+		}
+		if (Material.StartsWith(TEXT("M_FoxDHX2")))
+		{
+			return Name == TEXT("Cylinder_003") ? EReferenceGroup::ShockLower : EReferenceGroup::ShockBody;
+		}
+		if (Material.StartsWith(TEXT("M_Fox40")))
+		{
+			if (Name == TEXT("1Circle_004") || Name == TEXT("Circle_007") || Name == TEXT("Circle_008"))
+			{
+				return EReferenceGroup::ForkSlider;
+			}
+			if (Name == TEXT("1Circle_003"))
+			{
+				OutColour = EReferenceColour::Stanchion;
+			}
+			return EReferenceGroup::Steering;
+		}
+		if (Material.StartsWith(TEXT("M_BrakeCaliper")))
+		{
+			return FrameCentre.X > 40.f ? EReferenceGroup::ForkSlider : EReferenceGroup::Swingarm;
+		}
+		if (Material.StartsWith(TEXT("M_RearBrakeAdapter")) || Material.StartsWith(TEXT("M_RearDerailleur")) || Material.StartsWith(TEXT("M_Cassette")))
+		{
+			return EReferenceGroup::Swingarm;
+		}
+		if (Material.StartsWith(TEXT("M_HandleBars")) || Material.StartsWith(TEXT("M_Stem")) || Material.StartsWith(TEXT("M_BrakeLever")) || Material.StartsWith(TEXT("M_Shifter")))
+		{
+			return EReferenceGroup::Steering;
+		}
+		// Seat, cranks, pedals, chain guide and anything unrecognised stay on the front triangle.
+		return EReferenceGroup::Frame;
+	}
 
 	UStaticMeshComponent* MakeTube(AActor* Owner, UStaticMesh* Mesh, const TCHAR* Name, USceneComponent* Parent)
 	{
@@ -162,6 +238,10 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	FrontWheel = CreateDefaultSubobject<UChildActorComponent>(TEXT("FrontWheel"));
 	FrontWheel->SetupAttachment(ForkSlider);
 	FrontWheel->SetChildActorClass(ARidgeWheel::StaticClass());
+
+	// The shock: its body hangs from the frame mount and points at the lower link mount; its lower eye slides along it.
+	ShockAxis = MakePoint(this, TEXT("ShockAxis"), BottomBracket);
+	ShockLowerEye = MakePoint(this, TEXT("ShockLowerEye"), ShockAxis);
 }
 
 void ARidgeBikeAssembly::OnConstruction(const FTransform& Transform)
@@ -173,6 +253,7 @@ void ARidgeBikeAssembly::OnConstruction(const FTransform& Transform)
 	BuildLinkage();
 	BuildFront();
 	ApplyColours();
+	BuildReferenceParts();
 	UpdatePose();
 }
 
@@ -213,6 +294,115 @@ void ARidgeBikeAssembly::ApplyPose(float Steer, float Compression, float Rear)
 		Swingarm->SetRelativeLocationAndRotation(State.LowerRear, FRotator(FMath::RadiansToDegrees(State.SwingarmAngle), 0.f, 0.f));
 	}
 	PlaceTube(ShockDebugLine, ShockFrameMountLocation, GetRootComponent()->GetComponentTransform().InverseTransformPosition(ShockMountLink->GetComponentLocation()), 0.6f);
+	AimShock();
+}
+
+FTransform ARidgeBikeAssembly::ShockAxisTransform() const
+{
+	// X runs from the frame mount towards the lower link mount, in the bike's side plane.
+	const FVector LinkEye = GetRootComponent()->GetComponentTransform().InverseTransformPosition(ShockMountLink->GetComponentLocation());
+	const FVector Along = LinkEye - ShockFrameMountLocation;
+	return FTransform(FRotator(FMath::RadiansToDegrees(FMath::Atan2(Along.Z, Along.X)), 0.f, 0.f), ShockFrameMountLocation);
+}
+
+void ARidgeBikeAssembly::AimShock()
+{
+	ShockAxis->SetRelativeTransform(ShockAxisTransform());
+	ShockLowerEye->SetRelativeLocation(FVector(GetShockLength(), 0.f, 0.f));
+}
+
+void ARidgeBikeAssembly::ShowGreybox(bool bShow)
+{
+	TArray<UStaticMeshComponent*> Parts;
+	GetComponents<UStaticMeshComponent>(Parts);
+	for (UStaticMeshComponent* Part : Parts)
+	{
+		if (!ReferenceParts.Contains(Part))
+		{
+			Part->SetVisibility(bShow);
+		}
+	}
+}
+
+void ARidgeBikeAssembly::BuildReferenceParts()
+{
+	for (UStaticMeshComponent* Part : ReferenceParts)
+	{
+		if (IsValid(Part))
+		{
+			Part->DestroyComponent();
+		}
+	}
+	ReferenceParts.Reset();
+
+	TArray<FAssetData> Assets;
+	if (bUseReferenceMeshes)
+	{
+		IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		Registry.ScanPathsSynchronous({ ReferenceMeshFolder });
+		Registry.GetAssetsByPath(FName(*ReferenceMeshFolder), Assets, true);
+	}
+
+	// Every part is placed by the same model-to-frame transform, then re-expressed relative to the moving part it
+	// rides on, measured with everything at rest (no steer, no compression).
+	const FTransform AxisRest = HeadAxis->GetRelativeTransform();
+	const FTransform ShockRest(FRotator(FMath::RadiansToDegrees(FMath::Atan2(
+		LowerLinkShockMount.Z - ShockFrameMountLocation.Z, LowerLinkShockMount.X - ShockFrameMountLocation.X)), 0.f, 0.f), ShockFrameMountLocation);
+	auto Rest = [&](EReferenceGroup Group) -> TPair<USceneComponent*, FTransform>
+	{
+		switch (Group)
+		{
+		case EReferenceGroup::Swingarm:   return { Swingarm, FTransform(LowerLinkRearPivot) };
+		case EReferenceGroup::LowerLink:  return { LowerLink, FTransform(LowerLinkFramePivot) };
+		case EReferenceGroup::UpperLink:  return { UpperLink, FTransform(UpperLinkFramePivot) };
+		case EReferenceGroup::Steering:   return { SteeringPivot, AxisRest };
+		case EReferenceGroup::ForkSlider: return { ForkSlider, FTransform(FVector(ForkOffset, 0.f, 0.f)) * AxisRest };
+		case EReferenceGroup::ShockBody:  return { ShockAxis, ShockRest };
+		case EReferenceGroup::ShockLower: return { ShockLowerEye, FTransform(FVector(FVector::Dist(LowerLinkShockMount, ShockFrameMountLocation), 0.f, 0.f)) * ShockRest };
+		default:                          return { BottomBracket, FTransform::Identity };
+		}
+	};
+
+	for (const FAssetData& Asset : Assets)
+	{
+		UStaticMesh* Mesh = Cast<UStaticMesh>(Asset.GetAsset());
+		if (!Mesh)
+		{
+			continue;
+		}
+		const UMaterialInterface* Material = Mesh->GetMaterial(0);
+		const FVector Centre = ModelToFrame.TransformPosition(Mesh->GetBoundingBox().GetCenter());
+		EReferenceColour Colour;
+		const EReferenceGroup Group = GroupFor(Mesh->GetName(), Material ? Material->GetName() : FString(), Centre, Colour);
+		if (Group == EReferenceGroup::Hidden)
+		{
+			continue;
+		}
+
+		const TPair<USceneComponent*, FTransform> Parent = Rest(Group);
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+		Part->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+		Part->SetStaticMesh(Mesh);
+		Part->SetupAttachment(Parent.Key);
+		Part->SetRelativeTransform(ModelToFrame * Parent.Value.Inverse());
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		Part->SetGenerateOverlapEvents(false);
+		Part->SetCanEverAffectNavigation(false);
+
+		// Plain colours on every part: no maker's logos or decals from the model's textures.
+		UMaterialInstanceDynamic* Paint = Colour == EReferenceColour::Frame ? FrameMaterial.Get()
+			: Colour == EReferenceColour::Stanchion ? StanchionMaterial.Get()
+			: Colour == EReferenceColour::Spring ? DebugMaterial.Get() : DarkMaterial.Get();
+		for (int32 Slot = 0; Slot < Mesh->GetStaticMaterials().Num(); ++Slot)
+		{
+			Part->SetMaterial(Slot, Paint);
+		}
+		Part->RegisterComponent();
+		ReferenceParts.Add(Part);
+	}
+
+	ShowGreybox(ReferenceParts.Num() == 0);
 }
 
 ARidgeBikeAssembly::FLinkageState ARidgeBikeAssembly::SolveLinkage(float LowerLinkAngle) const
