@@ -1,0 +1,209 @@
+#include "RidgeWheel.h"
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace RidgeWheel
+{
+	// The engine cylinder is 100 cm across and 100 cm tall along Z, centred on its pivot.
+	constexpr float CylinderSize = 100.f;
+
+	// Lying on its side: turns the cylinder's Z axis onto the wheel's Y (axle) axis.
+	const FRotator AlongAxle(0.f, 0.f, 90.f);
+
+	const FLinearColor TyreColour(0.02f, 0.02f, 0.02f);
+	const FLinearColor RimColour(0.12f, 0.12f, 0.13f);
+	const FLinearColor MetalColour(0.7f, 0.7f, 0.72f);
+
+	void MakeVisualOnly(UPrimitiveComponent* Part)
+	{
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		Part->SetGenerateOverlapEvents(false);
+		Part->SetCanEverAffectNavigation(false);
+	}
+}
+
+ARidgeWheel::ARidgeWheel()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+
+	AxleCenter = CreateDefaultSubobject<USceneComponent>(TEXT("AxleCenter"));
+	RootComponent = AxleCenter;
+
+	Axle = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Axle"));
+	Axle->SetupAttachment(AxleCenter);
+	Axle->SetStaticMesh(CylinderMesh.Object);
+	Axle->SetRelativeRotation(RidgeWheel::AlongAxle);
+	Axle->SetRelativeScale3D(FVector(2.f, 2.f, 11.f) / RidgeWheel::CylinderSize);
+	RidgeWheel::MakeVisualOnly(Axle);
+
+	Spin = CreateDefaultSubobject<USceneComponent>(TEXT("Spin"));
+	Spin->SetupAttachment(AxleCenter);
+
+	Hub = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Hub"));
+	Hub->SetupAttachment(Spin);
+	Hub->SetStaticMesh(CylinderMesh.Object);
+	Hub->SetRelativeRotation(RidgeWheel::AlongAxle);
+	Hub->SetRelativeScale3D(FVector(6.f, 6.f, 8.f) / RidgeWheel::CylinderSize);
+	RidgeWheel::MakeVisualOnly(Hub);
+
+	Spokes = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Spokes"));
+	Spokes->SetupAttachment(Spin);
+	Spokes->SetStaticMesh(CylinderMesh.Object);
+	RidgeWheel::MakeVisualOnly(Spokes);
+
+	Rim = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Rim"));
+	Rim->SetupAttachment(Spin);
+	RidgeWheel::MakeVisualOnly(Rim);
+
+	Tyre = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Tyre"));
+	Tyre->SetupAttachment(Spin);
+	RidgeWheel::MakeVisualOnly(Tyre);
+}
+
+void ARidgeWheel::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	BuildSpokes();
+	BuildTorus(Rim, RimMajorRadius, RimMinorRadius, TorusMajorSegments, TorusMinorSegments);
+	BuildTorus(Tyre, TyreMajorRadius, TyreMinorRadius, TorusMajorSegments, TorusMinorSegments);
+	ApplyColours();
+	SetSpinAngle(SpinAngle);
+}
+
+void ARidgeWheel::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (bTestSpin)
+	{
+		SetSpinAngle(SpinAngle + TestSpinSpeedDegPerSec * DeltaSeconds);
+	}
+}
+
+void ARidgeWheel::SetSpinAngle(float Degrees)
+{
+	SpinAngle = FMath::Fmod(Degrees, 360.f);
+	if (SpinAngle < 0.f)
+	{
+		SpinAngle += 360.f;
+	}
+	// A positive pitch would lift the front of the wheel and send the top backwards, so forward rolling is a negative pitch.
+	// The angle is kept here rather than read back from the rotation, because a rotator's pitch only runs from -90 to 90.
+	Spin->SetRelativeRotation(FRotator(-SpinAngle, 0.f, 0.f));
+}
+
+void ARidgeWheel::BuildSpokes()
+{
+	Spokes->ClearInstances();
+
+	const int32 Count = FMath::Max(SpokeCount, 0);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		// Each spoke points straight out from the axle at an even angle around the wheel (in the XZ plane).
+		const float Angle = FMath::DegreesToRadians(Index * 360.f / Count);
+		const FVector Out(FMath::Cos(Angle), 0.f, FMath::Sin(Angle));
+
+		// Alternate spokes start on the left and right hub flanges and meet in the middle of the rim.
+		const float Side = (Index % 2 == 0) ? 1.f : -1.f;
+		const FVector HubEnd = Out * HubRadius + FVector(0.f, Side * SpokeFlangeOffset, 0.f);
+		const FVector RimEnd = Out * RimRadius;
+		const FVector Span = RimEnd - HubEnd;
+
+		const FTransform SpokeTransform(
+			FRotationMatrix::MakeFromZ(Span).Rotator(),
+			(HubEnd + RimEnd) * 0.5f,
+			FVector(SpokeThickness, SpokeThickness, Span.Size()) / RidgeWheel::CylinderSize);
+		Spokes->AddInstance(SpokeTransform);
+	}
+}
+
+void ARidgeWheel::BuildTorus(UProceduralMeshComponent* Mesh, float MajorRadius, float MinorRadius, int32 MajorSegments, int32 MinorSegments)
+{
+	MajorSegments = FMath::Max(MajorSegments, 3);
+	MinorSegments = FMath::Max(MinorSegments, 3);
+
+	TArray<FVector> Vertices;
+	TArray<FVector> Normals;
+	TArray<FVector2D> UVs;
+	TArray<int32> Triangles;
+
+	// A ring of tube cross-sections around the axle. The first ring is repeated at the end (and the first
+	// point of each cross-section too) so the texture coordinates wrap cleanly.
+	const int32 RowLength = MinorSegments + 1;
+	for (int32 Major = 0; Major <= MajorSegments; ++Major)
+	{
+		const float U = 2.f * PI * Major / MajorSegments;
+		const FVector Out(FMath::Cos(U), 0.f, FMath::Sin(U));
+		for (int32 Minor = 0; Minor <= MinorSegments; ++Minor)
+		{
+			const float V = 2.f * PI * Minor / MinorSegments;
+			const FVector Normal = Out * FMath::Cos(V) + FVector::YAxisVector * FMath::Sin(V);
+			Vertices.Add(Out * MajorRadius + Normal * MinorRadius);
+			Normals.Add(Normal);
+			UVs.Add(FVector2D(static_cast<float>(Major) / MajorSegments, static_cast<float>(Minor) / MinorSegments));
+		}
+	}
+
+	for (int32 Major = 0; Major < MajorSegments; ++Major)
+	{
+		for (int32 Minor = 0; Minor < MinorSegments; ++Minor)
+		{
+			const int32 A = Major * RowLength + Minor;
+			const int32 B = (Major + 1) * RowLength + Minor;
+			const int32 C = B + 1;
+			const int32 D = A + 1;
+
+			// Unreal draws a triangle A, B, C from the side where (C - A) x (B - A) points, so order
+			// each pair of triangles to face outwards along the surface normal.
+			const FVector Facing = (Vertices[C] - Vertices[A]) ^ (Vertices[B] - Vertices[A]);
+			if ((Facing | Normals[A]) > 0.f)
+			{
+				Triangles.Append({ A, B, C, A, C, D });
+			}
+			else
+			{
+				Triangles.Append({ A, C, B, A, D, C });
+			}
+		}
+	}
+
+	Mesh->ClearAllMeshSections();
+	Mesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+}
+
+void ARidgeWheel::ApplyColours()
+{
+	// The engine's basic shape material has a "Color" parameter, so a coloured copy of it is enough for a greybox.
+	UMaterialInterface* BaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	if (!BaseMaterial)
+	{
+		return;
+	}
+
+	auto MakeColour = [this, BaseMaterial](TObjectPtr<UMaterialInstanceDynamic>& Material, const FLinearColor& Colour)
+	{
+		if (!Material)
+		{
+			Material = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+		}
+		Material->SetVectorParameterValue(TEXT("Color"), Colour);
+	};
+	MakeColour(TyreMaterial, RidgeWheel::TyreColour);
+	MakeColour(RimMaterial, RidgeWheel::RimColour);
+	MakeColour(MetalMaterial, RidgeWheel::MetalColour);
+
+	Tyre->SetMaterial(0, TyreMaterial);
+	Rim->SetMaterial(0, RimMaterial);
+	Spokes->SetMaterial(0, MetalMaterial);
+	Hub->SetMaterial(0, MetalMaterial);
+	Axle->SetMaterial(0, MetalMaterial);
+}
