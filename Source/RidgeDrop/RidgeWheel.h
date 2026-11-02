@@ -9,8 +9,24 @@ class UMaterialInstanceDynamic;
 class UProceduralMeshComponent;
 class UStaticMeshComponent;
 
+/** Wheel size. Picking one sets the rim, tyre and spoke sizes to match. */
+UENUM(BlueprintType)
+enum class ERidgeWheelSize : uint8
+{
+	Size29 UMETA(DisplayName = "29\""),
+	Size275 UMETA(DisplayName = "27.5\"")
+};
+
+/** Front or rear wheel. Picking one sets the hub width, axle length and brake rotor to match. */
+UENUM(BlueprintType)
+enum class ERidgeWheelPosition : uint8
+{
+	Front,
+	Rear
+};
+
 /**
- * Greybox 29" downhill wheel, built entirely from engine shapes and generated meshes (Bike step B1).
+ * Greybox 29" or 27.5" downhill wheel, front or rear, built entirely from engine shapes and generated meshes (Bike steps B1-B2).
  * The wheel stands in the XZ plane with its axle along Y, so it rolls along X like the bike.
  * Everything that turns hangs off the Spin pivot; the Axle stays still.
  * Purely visual for now: every part has collision switched off.
@@ -25,6 +41,34 @@ public:
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void Tick(float DeltaSeconds) override;
+
+	/** 29" or 27.5". Changing it resets the rim, tyre and spoke sizes below to that size. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel")
+	ERidgeWheelSize WheelSize = ERidgeWheelSize::Size29;
+
+	/** Front or rear. Changing it resets the hub, axle and rotor settings below for that end of the bike. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel")
+	ERidgeWheelPosition Position = ERidgeWheelPosition::Front;
+
+	/** Axle length: the gap between the frame's dropouts. 11 cm front, 15.7 cm rear on a DH bike. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel|Hub", meta = (ClampMin = "1"))
+	float AxleLength = 11.f;
+
+	/** Width of the hub body that the spokes and rotor bolt to (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel|Hub", meta = (ClampMin = "1"))
+	float HubWidth = 8.f;
+
+	/** Brake rotor diameter (cm). 20.3 cm is a common DH size. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel|Brake", meta = (ClampMin = "1"))
+	float RotorDiameter = 20.3f;
+
+	/** Brake rotor thickness (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel|Brake", meta = (ClampMin = "0.05"))
+	float RotorThickness = 0.2f;
+
+	/** How far the rotor sits out from the middle of the wheel, on the left (non-drive) side (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel|Brake", meta = (ClampMin = "0"))
+	float RotorOffset = 3.5f;
 
 	/** Number of spokes, spread evenly around the wheel. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "3", ClampMax = "72"))
@@ -89,8 +133,16 @@ public:
 	UInstancedStaticMeshComponent* GetSpokes() const { return Spokes; }
 	UProceduralMeshComponent* GetRim() const { return Rim; }
 	UProceduralMeshComponent* GetTyre() const { return Tyre; }
+	UStaticMeshComponent* GetRotor() const { return Rotor; }
+
+	/** Sets the rim, tyre and spoke sizes for WheelSize. Runs on its own when WheelSize changes. */
+	void ApplyWheelSizePreset();
+
+	/** Sets the hub, axle and rotor for Position. Runs on its own when Position changes. */
+	void ApplyPositionPreset();
 
 private:
+	void PlaceHubParts();
 	void BuildSpokes();
 	void ApplyColours();
 	static void BuildTorus(UProceduralMeshComponent* Mesh, float MajorRadius, float MinorRadius, int32 MajorSegments, int32 MinorSegments);
@@ -115,6 +167,16 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Wheel|Parts")
 	TObjectPtr<UProceduralMeshComponent> Tyre;
+
+	UPROPERTY(VisibleAnywhere, Category = "Wheel|Parts")
+	TObjectPtr<UStaticMeshComponent> Rotor;
+
+	/** The presets last applied, so a preset only overwrites the sizes when WheelSize or Position actually changes. */
+	UPROPERTY()
+	ERidgeWheelSize AppliedWheelSize = ERidgeWheelSize::Size29;
+
+	UPROPERTY()
+	ERidgeWheelPosition AppliedPosition = ERidgeWheelPosition::Front;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> TyreMaterial;

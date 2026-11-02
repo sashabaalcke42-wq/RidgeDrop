@@ -174,12 +174,14 @@ bool FRidgeWheelSpinsTest::RunTest(const FString& Parameters)
 	}
 
 	const FQuat AxleBefore = Wheel->GetAxle()->GetComponentQuat();
+	const FQuat RotorBefore = Wheel->GetRotor()->GetComponentQuat();
 	const FVector SpokeTipBefore = Wheel->GetSpin()->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, 30.f));
 
 	// A quarter of a second at 360 deg/s is a quarter turn.
 	Wheel->Tick(0.25f);
 	TestTrue(TEXT("Wheel turned 90 degrees"), FMath::IsNearlyEqual(Wheel->GetSpinAngle(), 90.f, 0.01f));
 	TestTrue(TEXT("Axle did not turn"), Wheel->GetAxle()->GetComponentQuat().Equals(AxleBefore, 1e-4f));
+	TestTrue(TEXT("Brake rotor turned with the wheel"), FMath::IsNearlyEqual(FMath::RadiansToDegrees(Wheel->GetRotor()->GetComponentQuat().AngularDistance(RotorBefore)), 90.f, 0.1f));
 
 	// Rolling forward, the top of the wheel moves forward (+X) and then down to the front.
 	const FVector SpokeTipAfter = Wheel->GetSpin()->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, 30.f));
@@ -193,6 +195,86 @@ bool FRidgeWheelSpinsTest::RunTest(const FString& Parameters)
 	Wheel->bTestSpin = false;
 	Wheel->Tick(0.25f);
 	TestTrue(TEXT("With test spin off the wheel stays put"), FMath::IsNearlyEqual(Wheel->GetSpinAngle(), 5.f, 0.01f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelRotorTest, "RidgeDrop.Wheel.HasBrakeRotorOnTheLeft",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeWheelRotorTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeWheel* Wheel = Scratch.SpawnWheel();
+	if (!TestNotNull(TEXT("Wheel spawned"), Wheel))
+	{
+		return false;
+	}
+
+	UStaticMeshComponent* Rotor = Wheel->GetRotor();
+	if (!TestNotNull(TEXT("Wheel has a brake rotor"), Rotor))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Rotor is fixed to the spinning part of the wheel"), Rotor->GetAttachParent() == Wheel->GetSpin());
+	TestTrue(TEXT("Rotor has no collision"), Rotor->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+
+	// The disc is the 100 cm engine cylinder squashed flat and turned to face along the axle.
+	const FVector Size = Rotor->Bounds.BoxExtent * 2.f;
+	const FVector Middle = Rotor->Bounds.Origin - Wheel->GetActorLocation();
+	AddInfo(FString::Printf(TEXT("Rotor: %.1f cm across, %.2f cm thick, %.1f cm to the side"), Size.X, Size.Y, Middle.Y));
+	TestTrue(TEXT("Rotor is 20.3 cm across"), FMath::IsNearlyEqual(Size.X, 20.3f, 0.1f) && FMath::IsNearlyEqual(Size.Z, 20.3f, 0.1f));
+	TestTrue(TEXT("Rotor is 0.2 cm thick"), FMath::IsNearlyEqual(Size.Y, 0.2f, 0.01f));
+	TestTrue(TEXT("Rotor sits 3.5 cm out on the left (-Y)"), FMath::IsNearlyEqual(Middle.Y, -3.5f, 0.01f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelPresetsTest, "RidgeDrop.Wheel.SizeAndPositionPresets",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeWheelPresetsTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeWheel* Wheel = Scratch.SpawnWheel();
+	if (!TestNotNull(TEXT("Wheel spawned"), Wheel))
+	{
+		return false;
+	}
+
+	auto TyreDiameter = [Wheel]()
+	{
+		float Outer = 0.f;
+		for (const FProcMeshVertex& Vertex : Wheel->GetTyre()->GetProcMeshSection(0)->ProcVertexBuffer)
+		{
+			Outer = FMath::Max(Outer, FVector(Vertex.Position.X, 0.f, Vertex.Position.Z).Size());
+		}
+		return Outer * 2.f;
+	};
+	auto Rebuild = [Wheel]() { Wheel->OnConstruction(Wheel->GetActorTransform()); };
+
+	TestTrue(TEXT("29\" tyre is 75 cm across"), FMath::IsNearlyEqual(TyreDiameter(), 75.f, 0.1f));
+
+	Wheel->WheelSize = ERidgeWheelSize::Size275;
+	Rebuild();
+	AddInfo(FString::Printf(TEXT("27.5\": tyre %.1f cm across"), TyreDiameter()));
+	TestTrue(TEXT("27.5\" tyre is 71.5 cm across"), FMath::IsNearlyEqual(TyreDiameter(), 71.5f, 0.1f));
+	TestTrue(TEXT("27.5\" spokes end at the smaller rim"), FMath::IsNearlyEqual(Wheel->RimRadius, 27.6f, 0.01f));
+
+	// A preset only overwrites sizes when it changes: a hand-tuned tyre survives a rebuild.
+	Wheel->TyreMinorRadius = 3.6f;
+	Rebuild();
+	TestTrue(TEXT("Hand-set tyre size is kept on rebuild"), FMath::IsNearlyEqual(Wheel->TyreMinorRadius, 3.6f, 0.001f));
+
+	Wheel->WheelSize = ERidgeWheelSize::Size29;
+	Rebuild();
+	TestTrue(TEXT("Back to 29\": 75 cm again"), FMath::IsNearlyEqual(TyreDiameter(), 75.f, 0.1f));
+
+	Wheel->Position = ERidgeWheelPosition::Rear;
+	Rebuild();
+	const float AxleLength = Wheel->GetAxle()->Bounds.BoxExtent.Y * 2.f;
+	AddInfo(FString::Printf(TEXT("Rear: axle %.1f cm, rotor %.1f cm"), AxleLength, Wheel->GetRotor()->Bounds.BoxExtent.X * 2.f));
+	TestTrue(TEXT("Rear axle is 15.7 cm (157 mm DH spacing)"), FMath::IsNearlyEqual(AxleLength, 15.7f, 0.05f));
+	TestTrue(TEXT("Rear rotor is 20 cm"), FMath::IsNearlyEqual(Wheel->GetRotor()->Bounds.BoxExtent.X * 2.f, 20.f, 0.1f));
+	TestEqual(TEXT("Rear wheel still has all its spokes"), Wheel->GetSpokes()->GetInstanceCount(), Wheel->SpokeCount);
 	return true;
 }
 

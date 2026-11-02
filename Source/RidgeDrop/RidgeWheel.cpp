@@ -41,7 +41,6 @@ ARidgeWheel::ARidgeWheel()
 	Axle->SetupAttachment(AxleCenter);
 	Axle->SetStaticMesh(CylinderMesh.Object);
 	Axle->SetRelativeRotation(RidgeWheel::AlongAxle);
-	Axle->SetRelativeScale3D(FVector(2.f, 2.f, 11.f) / RidgeWheel::CylinderSize);
 	RidgeWheel::MakeVisualOnly(Axle);
 
 	Spin = CreateDefaultSubobject<USceneComponent>(TEXT("Spin"));
@@ -51,8 +50,14 @@ ARidgeWheel::ARidgeWheel()
 	Hub->SetupAttachment(Spin);
 	Hub->SetStaticMesh(CylinderMesh.Object);
 	Hub->SetRelativeRotation(RidgeWheel::AlongAxle);
-	Hub->SetRelativeScale3D(FVector(6.f, 6.f, 8.f) / RidgeWheel::CylinderSize);
 	RidgeWheel::MakeVisualOnly(Hub);
+
+	// A thin flat disc bolted to the hub, so it turns with the wheel.
+	Rotor = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Rotor"));
+	Rotor->SetupAttachment(Spin);
+	Rotor->SetStaticMesh(CylinderMesh.Object);
+	Rotor->SetRelativeRotation(RidgeWheel::AlongAxle);
+	RidgeWheel::MakeVisualOnly(Rotor);
 
 	Spokes = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Spokes"));
 	Spokes->SetupAttachment(Spin);
@@ -72,6 +77,16 @@ void ARidgeWheel::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 
+	if (WheelSize != AppliedWheelSize)
+	{
+		ApplyWheelSizePreset();
+	}
+	if (Position != AppliedPosition)
+	{
+		ApplyPositionPreset();
+	}
+
+	PlaceHubParts();
 	BuildSpokes();
 	BuildTorus(Rim, RimMajorRadius, RimMinorRadius, TorusMajorSegments, TorusMinorSegments);
 	BuildTorus(Tyre, TyreMajorRadius, TyreMinorRadius, TorusMajorSegments, TorusMinorSegments);
@@ -99,6 +114,59 @@ void ARidgeWheel::SetSpinAngle(float Degrees)
 	// A positive pitch would lift the front of the wheel and send the top backwards, so forward rolling is a negative pitch.
 	// The angle is kept here rather than read back from the rotation, because a rotator's pitch only runs from -90 to 90.
 	Spin->SetRelativeRotation(FRotator(-SpinAngle, 0.f, 0.f));
+}
+
+void ARidgeWheel::ApplyWheelSizePreset()
+{
+	// Rim sizes come from the bead seat diameter (62.2 cm for 29", 58.4 cm for 27.5");
+	// the tyre is a 2.5" DH tyre on each (75 cm and 71.5 cm across).
+	if (WheelSize == ERidgeWheelSize::Size275)
+	{
+		RimRadius = 27.6f;
+		RimMajorRadius = 28.7f;
+		TyreMajorRadius = 32.55f;
+	}
+	else
+	{
+		RimRadius = 29.5f;
+		RimMajorRadius = 30.6f;
+		TyreMajorRadius = 34.3f;
+	}
+	RimMinorRadius = 1.5f;
+	TyreMinorRadius = 3.2f;
+	AppliedWheelSize = WheelSize;
+}
+
+void ARidgeWheel::ApplyPositionPreset()
+{
+	// DH hub spacing: 110 mm front, 157 mm rear. The rear hub is wider so its flanges and rotor sit further out.
+	if (Position == ERidgeWheelPosition::Rear)
+	{
+		AxleLength = 15.7f;
+		HubWidth = 12.5f;
+		SpokeFlangeOffset = 3.5f;
+		RotorDiameter = 20.f;
+		RotorOffset = 5.5f;
+	}
+	else
+	{
+		AxleLength = 11.f;
+		HubWidth = 8.f;
+		SpokeFlangeOffset = 2.5f;
+		RotorDiameter = 20.3f;
+		RotorOffset = 3.5f;
+	}
+	AppliedPosition = Position;
+}
+
+void ARidgeWheel::PlaceHubParts()
+{
+	Axle->SetRelativeScale3D(FVector(2.f, 2.f, AxleLength) / RidgeWheel::CylinderSize);
+	Hub->SetRelativeScale3D(FVector(2.f * HubRadius, 2.f * HubRadius, HubWidth) / RidgeWheel::CylinderSize);
+
+	// Left is -Y when the bike faces +X; the rotor goes on the left, away from the chain.
+	Rotor->SetRelativeLocation(FVector(0.f, -RotorOffset, 0.f));
+	Rotor->SetRelativeScale3D(FVector(RotorDiameter, RotorDiameter, RotorThickness) / RidgeWheel::CylinderSize);
 }
 
 void ARidgeWheel::BuildSpokes()
@@ -206,4 +274,5 @@ void ARidgeWheel::ApplyColours()
 	Spokes->SetMaterial(0, MetalMaterial);
 	Hub->SetMaterial(0, MetalMaterial);
 	Axle->SetMaterial(0, MetalMaterial);
+	Rotor->SetMaterial(0, MetalMaterial);
 }
