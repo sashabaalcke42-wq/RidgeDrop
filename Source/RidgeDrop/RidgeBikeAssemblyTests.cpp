@@ -12,6 +12,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
+#include "KismetProceduralMeshLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 #include "Tests/AutomationCommon.h"
@@ -789,6 +790,271 @@ bool FRidgeAssemblyPlayShockTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+	return true;
+}
+
+namespace RidgeBikeAssemblyTest
+{
+	/** One of the air shock's frame-end tubes as a solid cylinder in the world. */
+	struct FSolidTube
+	{
+		FString Name;
+		FVector A, B;
+		float Radius = 0.f;
+	};
+
+	FSolidTube SolidTube(const UStaticMeshComponent& Tube)
+	{
+		FSolidTube Solid;
+		Solid.Name = Tube.GetName();
+		TubeEnds(Tube, Solid.A, Solid.B);
+		Solid.Radius = 0.5f * TubeDiameter(Tube);
+		return Solid;
+	}
+
+	/** How far a point is outside a solid tube (negative inside it, by how deep). */
+	float DistanceOutside(const FSolidTube& Tube, const FVector& Point)
+	{
+		const FVector Axis = Tube.B - Tube.A;
+		const float Length = Axis.Size();
+		const FVector Dir = Axis / Length;
+		const float Along = FVector::DotProduct(Point - Tube.A, Dir);
+		const float Out = (Point - Tube.A - Along * Dir).Size() - Tube.Radius;
+		const float Past = FMath::Max(-Along, Along - Length);
+		if (Out <= 0.f && Past <= 0.f)
+		{
+			return FMath::Max(Out, Past);
+		}
+		return FMath::Sqrt(FMath::Square(FMath::Max(Out, 0.f)) + FMath::Square(FMath::Max(Past, 0.f)));
+	}
+
+	/**
+	 * The least distance from a tube to a triangle, by trying points spread over the triangle no more than Spacing
+	 * apart. Also gives how much lower the true least distance could be (no point is further than that from a sample).
+	 */
+	float SampleTriangle(const FSolidTube& Tube, const FVector& P0, const FVector& P1, const FVector& P2, float Spacing, float& OutSlack, FVector& OutPoint)
+	{
+		const float Edge = FMath::Max3(FVector::Dist(P0, P1), FVector::Dist(P1, P2), FVector::Dist(P2, P0));
+		const int32 N = FMath::Clamp(FMath::CeilToInt(Edge / Spacing), 1, 1000);
+		OutSlack = 0.58f * Edge / N;
+		float Least = TNumericLimits<float>::Max();
+		for (int32 I = 0; I <= N; ++I)
+		{
+			for (int32 J = 0; I + J <= N; ++J)
+			{
+				const FVector Point = P0 + (P1 - P0) * (float(I) / N) + (P2 - P0) * (float(J) / N);
+				const float Distance = DistanceOutside(Tube, Point);
+				if (Distance < Least)
+				{
+					Least = Distance;
+					OutPoint = Point;
+				}
+			}
+		}
+		return Least;
+	}
+
+	/** A bike part's triangles in the world, three corners each. */
+	TArray<FVector> WorldTriangles(const UStaticMeshComponent& Part)
+	{
+		TArray<FVector> Corners;
+		UStaticMesh* Mesh = Part.GetStaticMesh();
+		const FTransform& ToWorld = Part.GetComponentTransform();
+		for (int32 Section = 0; Mesh && Section < Mesh->GetNumSections(0); ++Section)
+		{
+			TArray<FVector> Vertices, Normals;
+			TArray<int32> Indices;
+			TArray<FVector2D> UVs;
+			TArray<FProcMeshTangent> Tangents;
+			UKismetProceduralMeshLibrary::GetSectionFromStaticMesh(Mesh, 0, Section, Vertices, Indices, Normals, UVs, Tangents);
+			for (const int32 Index : Indices)
+			{
+				Corners.Add(ToWorld.TransformPosition(Vertices[Index]));
+			}
+		}
+		return Corners;
+	}
+
+	/**
+	 * The clearance between a tube and a part (to within 0.3 mm), up to Range: further than that counts as Range.
+	 * Negative means the part's surface is inside the tube. OutPoint is the part's closest (or deepest) point.
+	 */
+	float Clearance(const FSolidTube& Tube, const TArray<FVector>& Corners, float Range, FVector& OutPoint)
+	{
+		const FBox Near = (FBox(ForceInit) + Tube.A + Tube.B).ExpandBy(Tube.Radius + Range);
+		float Least = Range;
+		for (int32 I = 0; I + 2 < Corners.Num(); I += 3)
+		{
+			const FVector& P0 = Corners[I];
+			const FVector& P1 = Corners[I + 1];
+			const FVector& P2 = Corners[I + 2];
+			if (!(FBox(ForceInit) + P0 + P1 + P2).Intersect(Near))
+			{
+				continue;
+			}
+			// A rough pass first; only look closely where the triangle could beat the best so far.
+			float Slack;
+			FVector Point;
+			if (SampleTriangle(Tube, P0, P1, P2, 0.5f, Slack, Point) - Slack < Least)
+			{
+				const float Fine = SampleTriangle(Tube, P0, P1, P2, 0.05f, Slack, Point);
+				if (Fine < Least)
+				{
+					Least = Fine;
+					OutPoint = Point;
+				}
+			}
+		}
+		return Least;
+	}
+
+	/** True if a point is inside a closed part: a line out from it crosses the part's surface an odd number of times, three ways. */
+	bool IsInside(const TArray<FVector>& Corners, const FVector& Point)
+	{
+		for (const FVector& Out : { FVector(3000.f, 0.f, 0.f), FVector(0.f, 3000.f, 0.f), FVector(0.f, 0.f, 3000.f) })
+		{
+			int32 Crossings = 0;
+			for (int32 I = 0; I + 2 < Corners.Num(); I += 3)
+			{
+				FVector Hit, Normal;
+				Crossings += FMath::SegmentTriangleIntersection(Point, Point + Out, Corners[I], Corners[I + 1], Corners[I + 2], Hit, Normal) ? 1 : 0;
+			}
+			if (Crossings % 2 == 0)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** What a part of the bike is, by the moving part it rides on. */
+	FString PartOfBike(const ARidgeBikeAssembly& Bike, const USceneComponent* Parent)
+	{
+		return Parent == Bike.GetUpperLink() ? TEXT("upper link")
+			: Parent == Bike.GetSwingarm() ? TEXT("rear triangle")
+			: Parent == Bike.GetLowerLink() ? TEXT("lower link")
+			: Parent == Bike.GetShockLowerEye() ? TEXT("air can")
+			: Parent == Bike.GetShockAxis() ? TEXT("shock body")
+			: Parent == Bike.GetSteeringPivot() || Parent == Bike.GetForkSlider() ? TEXT("front end")
+			: TEXT("frame");
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyReservoirClearanceTest, "RidgeDrop.Assembly.AirReservoirClearsTheFrame",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyReservoirClearanceTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	if (!Bike->HasReferenceModel())
+	{
+		AddWarning(TEXT("No reference model on this PC (Scripts/import_v10_reference.py): nothing to measure the shock against."));
+		return true;
+	}
+	Bike->SetShockType(ERidgeShockType::Air);
+
+	// The reservoir, the two towers and their knobs stand off the shock body towards the frame. Through the whole
+	// travel (21 poses), measure how close each comes to every part of the bike that is not fixed to the shock body:
+	// the frame, both links, the rear triangle and the air can. The reservoir sits between the can and the upper link.
+	TArray<const UStaticMeshComponent*> Tubes;
+	TArray<const UStaticMeshComponent*> Others;
+	for (const UStaticMeshComponent* Part : Bike->GetAirShockParts())
+	{
+		const FString Name = Part->GetName();
+		if (Name.Contains(TEXT("Reservoir")) || Name.Contains(TEXT("Tower")) || Name.Contains(TEXT("Knob")))
+		{
+			Tubes.Add(Part);
+		}
+		else if (Part->GetAttachParent() == Bike->GetShockLowerEye())
+		{
+			Others.Add(Part);
+		}
+	}
+	for (const UStaticMeshComponent* Part : Bike->GetReferenceParts())
+	{
+		if (Part->GetAttachParent() != Bike->GetShockAxis() && Part->GetAttachParent() != Bike->GetShockLowerEye())
+		{
+			Others.Add(Part);
+		}
+	}
+	TestEqual(TEXT("Reservoir, two towers, two knobs and the knob bolt found"), Tubes.Num(), 6);
+
+	constexpr float Range = 2.f;
+	constexpr int32 Steps = 20;
+	float Least = Range;
+	float LeastCan = Range;
+	FString Where = TEXT("nothing within 20 mm");
+	// For each tube and part: the least clearance, at what travel, and where on the part (in the shock's own space:
+	// X along the shock from the top eye, Z the side the reservoir stands off).
+	struct FWorst
+	{
+		float Gap = 0.f;
+		float Travel = 0.f;
+		FVector Point = FVector::ZeroVector;
+	};
+	TMap<FString, FWorst> WorstByPair;
+	bool bInside = false;
+	for (int32 Step = 0; Step <= Steps; ++Step)
+	{
+		Bike->RearCompression = float(Step) / Steps;
+		Bike->UpdatePose();
+		FBox AllTubes(ForceInit);
+		for (const UStaticMeshComponent* Tube : Tubes)
+		{
+			AllTubes += Tube->Bounds.GetBox();
+		}
+		for (const UStaticMeshComponent* Other : Others)
+		{
+			if (!Other->Bounds.GetBox().Intersect(AllTubes.ExpandBy(Range)))
+			{
+				continue;
+			}
+			const TArray<FVector> Corners = WorldTriangles(*Other);
+			const FString Part = PartOfBike(*Bike, Other->GetAttachParent());
+			for (const UStaticMeshComponent* Tube : Tubes)
+			{
+				const FSolidTube Solid = SolidTube(*Tube);
+				FVector Point;
+				const float Gap = Clearance(Solid, Corners, Range, Point);
+				if (Gap < Range)
+				{
+					FWorst& Worst = WorstByPair.FindOrAdd(Solid.Name + TEXT(" / ") + Part, FWorst{ Range });
+					if (Gap < Worst.Gap)
+					{
+						Worst = { Gap, float(Step) / Steps, Bike->GetShockAxis()->GetComponentTransform().InverseTransformPosition(Point) };
+					}
+				}
+				const FVector Middle = 0.5f * (Solid.A + Solid.B);
+				if (Gap >= Range && Part != TEXT("air can") && Other->Bounds.GetBox().IsInside(Middle) && IsInside(Corners, Middle))
+				{
+					bInside = true;
+					Where = FString::Printf(TEXT("%s buried inside the %s (%s) at %.0f%% travel"), *Solid.Name, *Part, *Other->GetStaticMesh()->GetName(), 100.f * Step / Steps);
+				}
+				if (Part == TEXT("air can"))
+				{
+					LeastCan = FMath::Min(LeastCan, Gap);
+				}
+				else if (Gap < Least)
+				{
+					Least = Gap;
+					Where = FString::Printf(TEXT("%s to the %s (%s) at %.0f%% travel"), *Solid.Name, *Part, *Other->GetStaticMesh()->GetName(), 100.f * Step / Steps);
+				}
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Reservoir and towers: least clearance %.1f mm, %s; %.1f mm from the air can."), 10.f * Least, *Where, 10.f * LeastCan));
+	for (const TPair<FString, FWorst>& Pair : WorstByPair)
+	{
+		AddInfo(FString::Printf(TEXT("  %s: %.1f mm at %.0f%% travel, at %s on the shock"), *Pair.Key, 10.f * Pair.Value.Gap, 100.f * Pair.Value.Travel, *Pair.Value.Point.ToCompactString()));
+	}
+	TestFalse(TEXT("No reservoir or tower is buried inside another part"), bInside);
+	TestTrue(TEXT("The reservoir, towers and knobs keep 3 mm clear of the frame, links and rear triangle through the whole travel"), Least >= 0.3f);
+	TestTrue(TEXT("The air can slides past the reservoir at least 2 mm clear"), LeastCan >= 0.2f);
 	return true;
 }
 

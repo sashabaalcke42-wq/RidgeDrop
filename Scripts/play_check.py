@@ -2,6 +2,7 @@
 # at rest and full compression), then plays, switches the shock to air and back as the T key does, stops Play (as Esc
 # does) and quits. Nothing is saved. check.ps1 reads the log between the CHECK markers for warnings.
 # Run: UnrealEditor.exe RidgeDrop.uproject -ExecCmds="py C:/path/Scripts/play_check.py shots"   ("shots" is optional)
+import os
 import sys
 import unreal
 
@@ -16,19 +17,37 @@ try:
 except Exception as e:
     unreal.log_warning("realtime: %s" % e)
 
+# Behind other windows the editor slows right down and screenshots come late (or not at all), so keep it at full
+# speed while this runs. Only the setting in memory changes; it is put back before quitting.
+perf = unreal.find_object(None, "/Script/UnrealEd.Default__EditorPerformanceSettings")
+try:
+    throttle = perf.get_editor_property("throttle_cpu_when_not_foreground")
+    perf.set_editor_property("throttle_cpu_when_not_foreground", False)
+except Exception as e:
+    perf = None
+    unreal.log("CHECK could not keep the editor at full speed in the background: %s" % e)
+shot_dir = unreal.Paths.screen_shot_dir()
+
+
+def shot_count():
+    return len([f for f in os.listdir(shot_dir) if f.endswith(".png")]) if os.path.isdir(shot_dir) else 0
+
 # Cameras around the shock (bike frame space, cm): left side, right side, and a 3/4 view from the front left.
 LEFT = (unreal.Vector(5.6, -62, 56), unreal.Rotator(pitch=-3, yaw=90, roll=0))
 RIGHT = (unreal.Vector(5.6, 62, 56), unreal.Rotator(pitch=-3, yaw=-90, roll=0))
 ANGLE = (unreal.Vector(48, -58, 80), unreal.Rotator(pitch=-22, yaw=128, roll=0))
+# Close up on the reservoir and the upper link, from the left and a little in front.
+CLOSE = (unreal.Vector(14, -26, 64.3), unreal.Rotator(pitch=-8.5, yaw=103.2, roll=0))
 SHOTS = [
     ("air_left_rest", "AIR", 0.0, LEFT),
     ("air_left_full", "AIR", 1.0, LEFT),
     ("air_right_full", "AIR", 1.0, RIGHT),
     ("air_angle_rest", "AIR", 0.0, ANGLE),
+    ("air_closeup_15", "AIR", 0.15, CLOSE),
     ("coil_left_full", "COIL", 1.0, LEFT),
 ] if TAKE_SHOTS else []
 
-state = {"i": 0, "wait": 120, "phase": "pose", "play": 0}
+state = {"i": 0, "wait": 120, "phase": "pose", "play": 0, "count": 0}
 
 
 def game_bike():
@@ -45,10 +64,16 @@ def shoot():
         bike.update_pose()
         ues.set_level_viewport_camera_info(cam[0], cam[1])
         state["phase"], state["wait"] = "shoot", 40
-    else:
+    elif state["phase"] == "shoot":
+        state["count"] = shot_count()
         unreal.SystemLibrary.execute_console_command(None, "HighResShot 1600x900")
-        unreal.log("CHECK shot " + name)
-        state["phase"], state["i"], state["wait"] = "pose", state["i"] + 1, 150
+        state["phase"], state["wait"], state["saving"] = "saving", 10, 0
+    else:
+        # Wait (up to about 10 s) until the picture is written, so check.ps1 pairs each file with the right name.
+        state["saving"] += 1
+        if shot_count() > state["count"] or state["saving"] > 600:
+            unreal.log("CHECK shot " + name)
+            state["phase"], state["i"], state["wait"] = "pose", state["i"] + 1, 60
 
 
 def play():
@@ -74,6 +99,8 @@ def play():
     elif t == 650:
         unreal.log("CHECK quit")
         unreal.unregister_slate_post_tick_callback(handle)
+        if perf:
+            perf.set_editor_property("throttle_cpu_when_not_foreground", throttle)
         unreal.SystemLibrary.quit_editor()
 
 

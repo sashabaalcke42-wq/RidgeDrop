@@ -31,10 +31,14 @@ namespace RidgeBikeAssembly
 	const FLinearColor BrassColour(0.85f, 0.78f, 0.6f);
 
 	// Our "X2-style air" shock (no logos or text), measured from photos and checked against CAD renders of a 222.3 mm
-	// piggyback air shock, scaled to the bike's 250 mm eye-to-eye. In cm along the shock from its top eye. The frame end
-	// carries the head with flat eyelet tab, two towers with a figure-8 pair of blue and red knobs, the piggyback
-	// reservoir in the eyelets' plane (+Z, beside the body) and the gold damper body; the lower end carries the air can
+	// piggyback air shock, its lengths scaled to the bike's 250 mm eye-to-eye. In cm along the shock from its top eye. The
+	// frame end carries the head with flat eyelet tab, two towers with a figure-8 pair of blue and red knobs, the piggyback
+	// reservoir in the eyelets' plane (beside the body) and the gold damper body; the lower end carries the air can
 	// (seal rings, main can, a narrower lower section and a neck into the flat tab), which slides up over the gold.
+	// A longer shock of the same family only gets longer, so the round parts keep the CAD shock's real diameters
+	// (AirRealSize undoes the length scaling). At the scaled-up size the reservoir could not pass between the can and the
+	// upper link. The eyelets and bushings are sized to the frame's mounts instead.
+	constexpr float AirRealSize = 222.3f / 250.f;
 	constexpr float AirEyeDiameter = 3.0f;
 	constexpr float AirEyeWidth = 2.2f;
 	constexpr float AirTabLength = 1.6f;
@@ -42,32 +46,33 @@ namespace RidgeBikeAssembly
 	constexpr float AirBushingWidth = 2.6f;
 	constexpr float AirHeadStart = 1.2f;
 	constexpr float AirHeadEnd = 4.2f;
-	constexpr float AirHeadDiameter = 4.4f;
-	constexpr float AirStanchionDiameter = 3.2f;
+	constexpr float AirHeadDiameter = 4.4f * AirRealSize;
+	constexpr float AirStanchionDiameter = 3.2f * AirRealSize;
 	// Gold showing below the head at rest (if the stroke leaves room), and the least left showing at full travel.
 	constexpr float AirGoldShowingAtRest = 7.5f;
 	constexpr float AirBottomOutGap = 0.5f;
-	constexpr float AirORingDiameter = 3.4f;
+	constexpr float AirORingDiameter = 3.4f * AirRealSize;
 	constexpr float AirORingLength = 0.25f;
 	// The towers rise from the head in the eyelets' plane; the reservoir runs from the second tower along the body.
-	constexpr float AirBlueTowerX = 0.9f;
+	constexpr float AirBlueTowerX = 1.3f;
 	constexpr float AirRedTowerX = 3.4f;
-	constexpr float AirTowerDiameter = 2.7f;
-	constexpr float AirKnobDiameter = 2.7f;
+	constexpr float AirTowerDiameter = 2.7f * AirRealSize;
+	constexpr float AirKnobDiameter = 2.7f * AirRealSize;
 	constexpr float AirKnobThickness = 0.4f;
-	constexpr float AirReservoirDiameter = 3.4f;
+	constexpr float AirReservoirDiameter = 3.4f * AirRealSize;
 	constexpr float AirReservoirLength = 6.5f;
-	constexpr float AirReservoirOffset = 5.3f;
+	// The reservoir's axis from the body's: the can just slides past it, and it stays clear of the upper link.
+	constexpr float AirReservoirOffset = 4.5f;
 	// Which way (along the shock's Z) the towers and reservoir stand off the body: -1 faces them away from the seat tube.
 	constexpr float AirReservoirSide = -1.f;
-	constexpr float AirCanDiameter = 6.2f;
-	constexpr float AirLipDiameter = 5.0f;
+	constexpr float AirCanDiameter = 6.2f * AirRealSize;
+	constexpr float AirLipDiameter = 5.0f * AirRealSize;
 	constexpr float AirLipLength = 0.7f;
 	// Below the main can, measured from the lower eye: a narrower lower section, then the neck into the tab.
 	constexpr float AirTaperLength = 5.5f;
-	constexpr float AirTaperDiameter = 5.6f;
+	constexpr float AirTaperDiameter = 5.6f * AirRealSize;
 	constexpr float AirNeckLength = 2.8f;
-	constexpr float AirNeckDiameter = 3.6f;
+	constexpr float AirNeckDiameter = 3.6f * AirRealSize;
 	constexpr float AirValveDiameter = 0.7f;
 	constexpr float AirValveLength = 1.4f;
 
@@ -459,10 +464,12 @@ void ARidgeBikeAssembly::BuildAirShock()
 	// Two towers rise from the head in the eyelets' plane, side by side so they read as a figure-8, each capped by an
 	// equal knob facing away from the body (blue over the eyelet, red next to it). The piggyback reservoir runs from
 	// the red tower back along the body, far enough out that the can slides past it.
+	// The towers start at the outside of the eyelet, clear of the frame's mounting bolt through it.
+	const float TowerBase = AirReservoirSide * 0.5f * AirEyeDiameter;
 	const float TowerTop = AirReservoirSide * (AirReservoirOffset + 0.6f);
 	const float KnobTop = TowerTop + AirReservoirSide * AirKnobThickness;
-	PlaceTubeBetween(AirBlueTower, FVector(AirBlueTowerX, 0.f, 0.f), FVector(AirBlueTowerX, 0.f, TowerTop), AirTowerDiameter);
-	PlaceTubeBetween(AirRedTower, FVector(AirRedTowerX, 0.f, 0.f), FVector(AirRedTowerX, 0.f, TowerTop), AirTowerDiameter);
+	PlaceTubeBetween(AirBlueTower, FVector(AirBlueTowerX, 0.f, TowerBase), FVector(AirBlueTowerX, 0.f, TowerTop), AirTowerDiameter);
+	PlaceTubeBetween(AirRedTower, FVector(AirRedTowerX, 0.f, TowerBase), FVector(AirRedTowerX, 0.f, TowerTop), AirTowerDiameter);
 	PlaceTubeBetween(AirBlueKnob, FVector(AirBlueTowerX, 0.f, TowerTop), FVector(AirBlueTowerX, 0.f, KnobTop), AirKnobDiameter);
 	PlaceTubeBetween(AirRedKnob, FVector(AirRedTowerX, 0.f, TowerTop), FVector(AirRedTowerX, 0.f, KnobTop), AirKnobDiameter);
 	PlaceTubeBetween(AirBlueKnobBolt, FVector(AirBlueTowerX, 0.f, KnobTop), FVector(AirBlueTowerX, 0.f, KnobTop + AirReservoirSide * 0.25f), 0.9f);
