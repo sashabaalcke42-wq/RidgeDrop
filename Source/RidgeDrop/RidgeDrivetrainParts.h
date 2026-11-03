@@ -210,6 +210,37 @@ public:
 	void LayLinks(const TArray<FVector>& InPins);
 	const TArray<FVector>& GetPins() const { return Pins; }
 
+	// --- Chain physics (C2). Where the chain runs free between two sprockets it is a heavy string under tension: it
+	// sags under its own weight, swings when the bike is jolted, and slaps back. Pins on a sprocket or pulley are held.
+
+	/** Tension in the free runs when nobody is pedalling (N): the derailleur cage's spring. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain", meta = (ClampMin = "2", ClampMax = "100"))
+	float SlackTension = 20.f;
+
+	/** How quickly a swinging run settles (per second). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain", meta = (ClampMin = "0", ClampMax = "50"))
+	float SwingDamping = 6.f;
+
+	/** How far a run may swing from its straight line (cm) before it hits the chainstay or the chain guide. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain", meta = (ClampMin = "0.2", ClampMax = "5"))
+	float MaxSwing = 2.f;
+
+	/**
+	 * Where each pin would sit on a taut chain, which straight run it is on (-1 = held on a sprocket or pulley), how far
+	 * along that run (0 to 1), and how hard each run is pulled (N, or <= 0 for a run held straight, e.g. the top run
+	 * while pedalling). RunStart/RunEnd are each run's ends, which move with the suspension. Lays the links at once.
+	 */
+	void SetPath(const TArray<FVector>& InPathPins, const TArray<int32>& InRunOf, const TArray<float>& InAlong,
+		const FVector InRunStart[4], const FVector InRunEnd[4], const float InRunTension[4]);
+
+	/** Moves the free runs on by DeltaSeconds. Felt is the acceleration the chain feels in the bike's own space (cm/s²): gravity, less the bike's own acceleration. */
+	void Simulate(float DeltaSeconds, const FVector& Felt);
+
+	/** Each pin's swing away from the taut path right now (cm). */
+	const TArray<FVector>& GetSwing() const { return Swing; }
+	float GetLargestSwing() const;
+	const TArray<int32>& GetRunOf() const { return RunOf; }
+
 private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> OuterPlates;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> InnerPlates;
@@ -219,4 +250,20 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UStaticMesh> InnerPlateMesh;
 	int32 LinkCount = 0;
 	TArray<FVector> Pins;
+
+	void LaySwung();
+	TArray<FVector> PathPins;
+	TArray<int32> RunOf;
+	TArray<float> Along;
+	TArray<FVector> Swing;
+	TArray<FVector> SwingSpeed;
+	FVector RunStart[4];
+	FVector RunEnd[4];
+	float RunTension[4] = {};
+	// The runs' ends last step and their speeds, to find how fast they are being shaken.
+	FVector LastRunStart[4];
+	FVector LastRunEnd[4];
+	FVector RunStartSpeed[4];
+	FVector RunEndSpeed[4];
+	bool bHasRunHistory = false;
 };

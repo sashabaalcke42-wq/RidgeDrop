@@ -193,6 +193,34 @@ namespace RidgeBikeAssembly
 		return Path.Centre[0];
 	}
 
+	/**
+	 * Which straight run the point Distance along the chain is on (0: chainring to lower pulley, 1: lower to upper
+	 * pulley, 2: upper pulley to cog, 3: cog to chainring), and how far along it (0 to 1); -1 if it is round a circle.
+	 */
+	int32 ChainRun(const FChainPath& Path, float Distance, float& OutAlong)
+	{
+		OutAlong = 0.f;
+		float Left = FMath::Fmod(Distance, Path.Length);
+		if (Left < 0.f)
+		{
+			Left += Path.Length;
+		}
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			if (Left <= Path.Arc[Index])
+			{
+				return -1;
+			}
+			Left -= Path.Arc[Index];
+			if (Left <= Path.Run[Index] || Index == 3)
+			{
+				OutAlong = FMath::Clamp(Left / FMath::Max(Path.Run[Index], KINDA_SMALL_NUMBER), 0.f, 1.f);
+				return Index;
+			}
+			Left -= Path.Run[Index];
+		}
+		return -1;
+	}
 	/** Which moving part of the bike a reference model part rides on, and how it is painted. */
 	enum class EGroup : uint8 { Hidden, Frame, Swingarm, LowerLink, UpperLink, Steering, ForkSlider, ShockBody, ShockLower, Spring, FrontWheel, RearWheel, Crank, LeftPedal, RightPedal,
 		Cassette, DerailleurBody, DerailleurCage, UpperPulley, LowerPulley, LeftLeverBlade, RightLeverBlade };
@@ -774,6 +802,19 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 	{
 		LastRearSpinAngle = -1.f;
 	}
+
+	// The chain feels gravity, less however the bike itself is speeding up or slowing down (in the bike's own space).
+	const FVector Location = GetActorLocation();
+	FVector Accel = FVector::ZeroVector;
+	if (bHasMotionHistory && DeltaSeconds > 0.f)
+	{
+		const FVector Velocity = (Location - LastActorLocation) / DeltaSeconds;
+		Accel = (Velocity - LastActorVelocity) / DeltaSeconds;
+		LastActorVelocity = Velocity;
+	}
+	LastActorLocation = Location;
+	bHasMotionHistory = true;
+	Chain->Simulate(DeltaSeconds, GetActorTransform().InverseTransformVectorNoScale(FVector(0.f, 0.f, -980.f) - Accel));
 }
 
 void ARidgeBikeAssembly::UpdatePose()
@@ -790,7 +831,8 @@ void ARidgeBikeAssembly::ApplyBrakes(float Front, float Rear)
 
 void ARidgeBikeAssembly::ApplyPose(float Steer, float Compression, float Rear, float Crank)
 {
-	// The crankset turns itself and keeps its pedals level.
+	// The crankset turns itself and keeps its pedals level. Turning cranks pull the chain's top run straight.
+	bChainDriven = !FMath::IsNearlyEqual(Crank, CurrentCrankAngle);
 	CurrentCrankAngle = Crank;
 	Crankset->SetCrankAngle(Crank);
 
@@ -999,12 +1041,29 @@ void ARidgeBikeAssembly::UpdateChain(float Crank)
 	const float RingY = ChainringPlaneY();
 	const float CogY = CogPlaneY();
 	TArray<FVector> Pins;
+	TArray<int32> RunOf;
+	TArray<float> Along;
 	Pins.SetNum(Links);
+	RunOf.SetNum(Links);
+	Along.SetNum(Links);
 	for (int32 Link = 0; Link < Links; ++Link)
 	{
 		Pins[Link] = ChainPoint(Path, Travel + Link * Spacing, RingY, CogY);
+		RunOf[Link] = ChainRun(Path, Travel + Link * Spacing, Along[Link]);
 	}
-	Chain->LayLinks(Pins);
+	// The free runs: the bottom one (chainring to lower pulley) is only pulled by the cage spring, and so is the top
+	// one (cog to chainring) unless the rider is pedalling, which pulls it straight. The two short runs in the cage
+	// are held by the pulleys.
+	FVector RunStart[4];
+	FVector RunEnd[4];
+	for (int32 Run = 0; Run < 4; ++Run)
+	{
+		const int32 Next = (Run + 1) % 4;
+		RunStart[Run] = OnCircle(Path, Run, Path.Out[Run]) + FVector(0.f, Run == 0 ? RingY : CogY, 0.f);
+		RunEnd[Run] = OnCircle(Path, Next, Path.In[Next]) + FVector(0.f, Next == 0 ? RingY : CogY, 0.f);
+	}
+	const float RunTension[4] = { Chain->SlackTension, 0.f, 0.f, bChainDriven ? 0.f : Chain->SlackTension };
+	Chain->SetPath(Pins, RunOf, Along, RunStart, RunEnd, RunTension);
 }
 
 void ARidgeBikeAssembly::AimShock()

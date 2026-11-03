@@ -486,6 +486,14 @@ private:
 	float TestCrankAngle = 0.f;
 	float LastRearSpinAngle = -1.f;
 
+	/** True while the cranks are turning, pulling the chain's top run straight. */
+	bool bChainDriven = false;
+
+	/** Where the bike was and how fast it went last frame, for the acceleration the chain feels. */
+	FVector LastActorLocation = FVector::ZeroVector;
+	FVector LastActorVelocity = FVector::ZeroVector;
+	bool bHasMotionHistory = false;
+
 	/** The chain's path length and the cage angle right now. */
 	float ChainPathLength = 0.f;
 	float DerailleurCageAngle = 0.f;

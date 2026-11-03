@@ -1532,4 +1532,107 @@ bool FRidgeAssemblyBrakeLeverTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyChainSwingTest, "RidgeDrop.Assembly.ChainSagsAndSwings",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyChainSwingTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	URidgeChain* Chain = Bike->GetChain();
+	Bike->UpdatePose();
+	const TArray<int32>& RunOf = Chain->GetRunOf();
+	if (!TestEqual(TEXT("Every pin knows its run"), RunOf.Num(), Bike->GetChainLinkCount()))
+	{
+		return false;
+	}
+	const FVector Gravity(0.f, 0.f, -980.f);
+	auto Run = [Chain](float Seconds, const FVector& Felt)
+	{
+		for (float Time = 0.f; Time < Seconds; Time += 1.f / 60.f)
+		{
+			Chain->Simulate(1.f / 60.f, Felt);
+		}
+	};
+	// The bottom run's middle pin, and the most any held pin has moved.
+	auto BottomSag = [Chain, &RunOf]()
+	{
+		float Sag = 0.f;
+		for (int32 Pin = 0; Pin < RunOf.Num(); ++Pin)
+		{
+			if (RunOf[Pin] == 0)
+			{
+				Sag = FMath::Min(Sag, Chain->GetSwing()[Pin].Z);
+			}
+		}
+		return Sag;
+	};
+	auto HeldMoved = [Chain, &RunOf]()
+	{
+		float Moved = 0.f;
+		for (int32 Pin = 0; Pin < RunOf.Num(); ++Pin)
+		{
+			if (RunOf[Pin] != 0 && RunOf[Pin] != 3)
+			{
+				Moved = FMath::Max(Moved, Chain->GetSwing()[Pin].Size());
+			}
+		}
+		return Moved;
+	};
+	auto MostStretch = [Bike]()
+	{
+		const TArray<FVector>& Pins = Bike->GetChainPins();
+		float Most = 0.f;
+		for (int32 Pin = 0; Pin < Pins.Num(); ++Pin)
+		{
+			Most = FMath::Max(Most, FVector::Dist(Pins[Pin], Pins[(Pin + 1) % Pins.Num()]) / URidgeChain::Pitch - 1.f);
+		}
+		return Most;
+	};
+
+	// Standing still, the free runs sag a little under their own weight (a millimetre or two at 20 N).
+	Run(3.f, Gravity);
+	const float Settled = BottomSag();
+	AddInfo(FString::Printf(TEXT("Bottom run sags %.2f mm standing still"), -10.f * Settled));
+	TestTrue(TEXT("The bottom run sags 0.5 to 5 mm under its own weight"), Settled < -0.05f && Settled > -0.5f);
+	TestTrue(TEXT("Pins on the sprockets and pulleys stay put"), HeldMoved() < 0.001f);
+
+	// A sharp jolt up (10 g for a hundredth of a second, like a square edge) throws the bottom run down, and it slaps
+	// about, then settles back to its sag.
+	Chain->Simulate(0.01f, Gravity * 11.f);
+	float Deepest = 0.f;
+	float MostStretched = 0.f;
+	for (float Time = 0.f; Time < 0.3f; Time += 1.f / 120.f)
+	{
+		Chain->Simulate(1.f / 120.f, Gravity);
+		Deepest = FMath::Min(Deepest, BottomSag());
+		MostStretched = FMath::Max(MostStretched, MostStretch());
+	}
+	AddInfo(FString::Printf(TEXT("After the jolt: bottom run swung to %.1f mm, links stretched %.2f%% at most"), -10.f * Deepest, 100.f * MostStretched));
+	TestTrue(TEXT("The jolt swings the bottom run at least 3 mm"), Deepest < Settled - 0.3f);
+	TestTrue(TEXT("It never swings past the chainstay limit"), Chain->GetLargestSwing() <= Chain->MaxSwing + 0.001f);
+	TestTrue(TEXT("The links barely stretch while it swings (under 3%)"), MostStretched < 0.03f);
+	Run(2.f, Gravity);
+	TestTrue(TEXT("Two seconds later it has settled back to its sag"), FMath::Abs(BottomSag() - Settled) < 0.05f);
+
+	// Pedalling pulls the top run straight.
+	Bike->CrankAngle = 30.f;
+	Bike->UpdatePose();
+	Run(0.5f, Gravity);
+	float TopSwing = 0.f;
+	for (int32 Pin = 0; Pin < RunOf.Num(); ++Pin)
+	{
+		if (RunOf[Pin] == 3)
+		{
+			TopSwing = FMath::Max(TopSwing, Chain->GetSwing()[Pin].Size());
+		}
+	}
+	TestTrue(TEXT("While pedalling the top run is pulled straight"), TopSwing < 0.001f);
+	return true;
+}
+
 #endif

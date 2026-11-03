@@ -289,6 +289,10 @@ void URidgeChain::SetLinkCount(int32 Links)
 {
 	LinkCount = FMath::Max(0, Links - Links % 2);
 	Pins.Reset();
+	PathPins.Reset();
+	Swing.Reset();
+	SwingSpeed.Reset();
+	bHasRunHistory = false;
 	if (!OuterPlates || !InnerPlates || !Rollers || !PinParts)
 	{
 		return;
@@ -341,12 +345,12 @@ void URidgeChain::LayLinks(const TArray<FVector>& InPins)
 		const FVector& From = Pins[Link];
 		const FVector& To = Pins[(Link + 1) % LinkCount];
 		const bool bOuter = Link % 2 == 0;
-		const FQuat Along = FRotationMatrix::MakeFromXY(To - From, FVector(0.f, 1.f, 0.f)).ToQuat();
+		const FQuat LinkTurn = FRotationMatrix::MakeFromXY(To - From, FVector(0.f, 1.f, 0.f)).ToQuat();
 		const FVector Middle = 0.5f * (From + To);
 		const float Offset = bOuter ? OuterPlateOffset : InnerPlateOffset;
 		for (const float Side : { -1.f, 1.f })
 		{
-			(bOuter ? Outer : Inner).Add(FTransform(Along, Middle + Along.RotateVector(FVector(0.f, Side * Offset, 0.f))));
+			(bOuter ? Outer : Inner).Add(FTransform(LinkTurn, Middle + LinkTurn.RotateVector(FVector(0.f, Side * Offset, 0.f))));
 		}
 		Round.Add(FTransform(RollerTurn, From - RollerTurn.RotateVector(RollerScale * CylinderBounds.GetCenter()), RollerScale));
 		Through.Add(FTransform(RollerTurn, From - RollerTurn.RotateVector(PinScale * CylinderBounds.GetCenter()), PinScale));
@@ -355,4 +359,140 @@ void URidgeChain::LayLinks(const TArray<FVector>& InPins)
 	InnerPlates->BatchUpdateInstancesTransforms(0, Inner, false, true);
 	Rollers->BatchUpdateInstancesTransforms(0, Round, false, true);
 	PinParts->BatchUpdateInstancesTransforms(0, Through, false, true);
+}
+
+void URidgeChain::SetPath(const TArray<FVector>& InPathPins, const TArray<int32>& InRunOf, const TArray<float>& InAlong,
+	const FVector InRunStart[4], const FVector InRunEnd[4], const float InRunTension[4])
+{
+	PathPins = InPathPins;
+	RunOf = InRunOf;
+	Along = InAlong;
+	for (int32 Run = 0; Run < 4; ++Run)
+	{
+		RunStart[Run] = InRunStart[Run];
+		RunEnd[Run] = InRunEnd[Run];
+		RunTension[Run] = InRunTension[Run];
+	}
+	if (Swing.Num() != PathPins.Num())
+	{
+		Swing.Init(FVector::ZeroVector, PathPins.Num());
+		SwingSpeed.Init(FVector::ZeroVector, PathPins.Num());
+		bHasRunHistory = false;
+	}
+	// A pin that has just rolled onto a sprocket, or a run now held straight, lets go of its swing.
+	for (int32 Pin = 0; Pin < Swing.Num(); ++Pin)
+	{
+		if (!RunOf.IsValidIndex(Pin) || RunOf[Pin] < 0 || RunTension[RunOf[Pin]] <= 0.f)
+		{
+			Swing[Pin] = FVector::ZeroVector;
+			SwingSpeed[Pin] = FVector::ZeroVector;
+		}
+	}
+	LaySwung();
+}
+
+void URidgeChain::LaySwung()
+{
+	TArray<FVector> Swung = PathPins;
+	for (int32 Pin = 0; Pin < Swung.Num() && Pin < Swing.Num(); ++Pin)
+	{
+		Swung[Pin] += Swing[Pin];
+	}
+	LayLinks(Swung);
+}
+
+float URidgeChain::GetLargestSwing() const
+{
+	float Largest = 0.f;
+	for (const FVector& Each : Swing)
+	{
+		Largest = FMath::Max(Largest, Each.Size());
+	}
+	return Largest;
+}
+
+void URidgeChain::Simulate(float DeltaSeconds, const FVector& Felt)
+{
+	const int32 Count = PathPins.Num();
+	if (Count != LinkCount || Count < 3 || RunOf.Num() != Count || Along.Num() != Count || DeltaSeconds <= 0.f)
+	{
+		return;
+	}
+	DeltaSeconds = FMath::Min(DeltaSeconds, 0.1f);
+
+	// How hard each run's ends are being shaken (the suspension moving the cog and the pulleys). The chain's own
+	// weight lags behind them. Capped at 5 g, so a pose jumping in the editor doesn't fling it.
+	FVector EndShake[4][2];
+	for (int32 Run = 0; Run < 4; ++Run)
+	{
+		const FVector StartSpeed = bHasRunHistory ? (RunStart[Run] - LastRunStart[Run]) / DeltaSeconds : FVector::ZeroVector;
+		const FVector EndSpeed = bHasRunHistory ? (RunEnd[Run] - LastRunEnd[Run]) / DeltaSeconds : FVector::ZeroVector;
+		EndShake[Run][0] = bHasRunHistory ? ((StartSpeed - RunStartSpeed[Run]) / DeltaSeconds).GetClampedToMaxSize(4900.f) : FVector::ZeroVector;
+		EndShake[Run][1] = bHasRunHistory ? ((EndSpeed - RunEndSpeed[Run]) / DeltaSeconds).GetClampedToMaxSize(4900.f) : FVector::ZeroVector;
+		RunStartSpeed[Run] = StartSpeed;
+		RunEndSpeed[Run] = EndSpeed;
+		LastRunStart[Run] = RunStart[Run];
+		LastRunEnd[Run] = RunEnd[Run];
+	}
+	bHasRunHistory = true;
+
+	// A run is a string of equal pin masses joined by the links, each pulled towards its neighbours by the tension:
+	// a pin's acceleration (cm/s²) = 100 x tension x (neighbours' swing - twice its own) / (pitch x pin mass). Only
+	// swinging across the run counts; a chain doesn't stretch along it. Small steps keep it steady.
+	const float PinMass = FMath::Max(MassGrams, 1.f) / 1000.f / Count;
+	float Stiffest = 0.f;
+	for (int32 Run = 0; Run < 4; ++Run)
+	{
+		Stiffest = FMath::Max(Stiffest, 100.f * RunTension[Run] / (Pitch * PinMass));
+	}
+	if (Stiffest <= 0.f)
+	{
+		return;
+	}
+	const float MaxStep = 0.5f / FMath::Sqrt(Stiffest);
+	const int32 Steps = FMath::Clamp(FMath::CeilToInt(DeltaSeconds / MaxStep), 1, 400);
+	const float Step = DeltaSeconds / Steps;
+	FVector RunDirection[4];
+	for (int32 Run = 0; Run < 4; ++Run)
+	{
+		RunDirection[Run] = (RunEnd[Run] - RunStart[Run]).GetSafeNormal();
+	}
+
+	TArray<FVector> Push;
+	Push.SetNumZeroed(Count);
+	for (int32 Sub = 0; Sub < Steps; ++Sub)
+	{
+		for (int32 Pin = 0; Pin < Count; ++Pin)
+		{
+			const int32 Run = RunOf[Pin];
+			if (Run < 0 || RunTension[Run] <= 0.f)
+			{
+				Push[Pin] = FVector::ZeroVector;
+				continue;
+			}
+			const FVector& Before = Swing[(Pin + Count - 1) % Count];
+			const FVector& After = Swing[(Pin + 1) % Count];
+			FVector Accel = 100.f * RunTension[Run] / (Pitch * PinMass) * (Before + After - 2.f * Swing[Pin]);
+			Accel += Felt - FMath::Lerp(EndShake[Run][0], EndShake[Run][1], Along[Pin]);
+			Accel -= SwingDamping * SwingSpeed[Pin];
+			Push[Pin] = Accel - RunDirection[Run] * FVector::DotProduct(Accel, RunDirection[Run]);
+		}
+		for (int32 Pin = 0; Pin < Count; ++Pin)
+		{
+			const int32 Run = RunOf[Pin];
+			if (Run < 0 || RunTension[Run] <= 0.f)
+			{
+				continue;
+			}
+			SwingSpeed[Pin] += Push[Pin] * Step;
+			Swing[Pin] += SwingSpeed[Pin] * Step;
+			// Hitting the chainstay or the guide stops it dead.
+			if (Swing[Pin].Size() > MaxSwing)
+			{
+				Swing[Pin] = Swing[Pin].GetClampedToMaxSize(MaxSwing);
+				SwingSpeed[Pin] = FVector::ZeroVector;
+			}
+		}
+	}
+	LaySwung();
 }
