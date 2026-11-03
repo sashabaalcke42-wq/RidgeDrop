@@ -545,7 +545,8 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	ChainOuterPlates = MakeChainPart(TEXT("ChainOuterPlates"), Cube.Object);
 	ChainInnerPlates = MakeChainPart(TEXT("ChainInnerPlates"), Cube.Object);
 	ChainRollers = MakeChainPart(TEXT("ChainRollers"), Cylinder.Object);
-	Chain->SetLinkMeshes(ChainOuterPlates, ChainInnerPlates, ChainRollers);
+	ChainPins = MakeChainPart(TEXT("ChainPins"), Cylinder.Object);
+	Chain->SetLinkMeshes(ChainOuterPlates, ChainInnerPlates, ChainRollers, ChainPins);
 }
 
 void ARidgeBikeAssembly::OnConstruction(const FTransform& Transform)
@@ -966,6 +967,7 @@ void ARidgeBikeAssembly::BuildChain()
 	ChainOuterPlates->SetMaterial(0, MetalMaterial);
 	ChainInnerPlates->SetMaterial(0, DarkMaterial);
 	ChainRollers->SetMaterial(0, DarkMaterial);
+	ChainPins->SetMaterial(0, MetalMaterial);
 }
 
 void ARidgeBikeAssembly::UpdateChain(float Crank)

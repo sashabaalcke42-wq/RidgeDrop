@@ -549,8 +549,40 @@ bool FRidgeAssemblyChainTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A whole, even number of links (a chain joins an inner link to an outer one)"), Links > 0 && Links % 2 == 0);
 	TestTrue(TEXT("A DH-length chain (90 to 130 links)"), Links >= 90 && Links <= 130);
 	TestEqual(TEXT("One roller per link"), Bike->GetChainRollers()->GetInstanceCount(), Links);
-	TestEqual(TEXT("Outer plates on every other link"), Bike->GetChainOuterPlates()->GetInstanceCount(), Links / 2);
-	TestEqual(TEXT("Inner plates on the rest"), Bike->GetChainInnerPlates()->GetInstanceCount(), Links / 2);
+	TestEqual(TEXT("A pin through every joint"), Bike->GetChainPinParts()->GetInstanceCount(), Links);
+	TestEqual(TEXT("Two outer plates on every other link"), Bike->GetChainOuterPlates()->GetInstanceCount(), Links);
+	TestEqual(TEXT("Two inner plates on the rest"), Bike->GetChainInnerPlates()->GetInstanceCount(), Links);
+
+	// The plates are real figure-8 plates, not boxes: as tall as a chain's (7 to 8 mm), one pitch between the pins plus
+	// a round end each side, under a millimetre thick, and narrower at the waist than at the ends.
+	for (const UInstancedStaticMeshComponent* Plates : { Bike->GetChainOuterPlates(), Bike->GetChainInnerPlates() })
+	{
+		const UStaticMesh* Plate = Plates->GetStaticMesh();
+		if (!TestNotNull(TEXT("Plate mesh"), Plate))
+		{
+			continue;
+		}
+		const FVector Size = Plate->GetBoundingBox().GetSize();
+		AddInfo(FString::Printf(TEXT("%s: %s cm, %d triangles"), *Plate->GetName(), *Size.ToCompactString(), Plate->GetNumTriangles(0)));
+		TestTrue(TEXT("Plate is not the engine's cube"), Plate->GetName().StartsWith(TEXT("Chain")));
+		TestTrue(TEXT("Plate height 7 to 8 mm"), Size.Z > 0.7f && Size.Z < 0.8f);
+		TestTrue(TEXT("Plate length one pitch plus its round ends"), FMath::IsNearlyEqual(Size.X, 1.27f + Size.Z, 0.02f));
+		TestTrue(TEXT("Plate under 1 mm thick"), Size.Y < 0.1f);
+		TestTrue(TEXT("Plate has a shaped outline (many triangles)"), Plate->GetNumTriangles(0) > 100);
+	}
+	// A pair of plates each side of a link: the outer pair outside the inner pair, the rollers between the inner pair.
+	{
+		FTransform OuterA, OuterB, InnerA, InnerB;
+		Bike->GetChainOuterPlates()->GetInstanceTransform(0, OuterA);
+		Bike->GetChainOuterPlates()->GetInstanceTransform(1, OuterB);
+		Bike->GetChainInnerPlates()->GetInstanceTransform(0, InnerA);
+		Bike->GetChainInnerPlates()->GetInstanceTransform(1, InnerB);
+		const float OuterGap = FVector::Dist(OuterA.GetLocation(), OuterB.GetLocation());
+		const float InnerGap = FVector::Dist(InnerA.GetLocation(), InnerB.GetLocation());
+		AddInfo(FString::Printf(TEXT("Plate pairs: outer %.2f mm apart, inner %.2f mm apart"), 10.f * OuterGap, 10.f * InnerGap));
+		TestTrue(TEXT("Outer plates wider apart than the inner plates"), OuterGap > InnerGap + 0.1f);
+		TestTrue(TEXT("Chain under 6 mm across its outer plates"), OuterGap < 0.6f);
+	}
 
 	// The chain never stretches: through the whole travel the path stays the chain's length, the derailleur cage
 	// swinging to take up the slack, and every link stays one pitch (half an inch) long.

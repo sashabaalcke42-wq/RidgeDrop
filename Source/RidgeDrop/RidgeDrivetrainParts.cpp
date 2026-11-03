@@ -2,14 +2,132 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
 
 namespace RidgeDrivetrainParts
 {
-	// Chain parts (cm): outer and inner plates (length, width across the bike, height) and the rollers.
-	const FVector OuterPlateSize(1.95f, 0.74f, 0.82f);
-	const FVector InnerPlateSize(1.85f, 0.56f, 0.74f);
-	constexpr float RollerDiameter = 0.78f;
-	constexpr float RollerWidth = 0.6f;
+	// A half-inch downhill chain (cm), as a caliper would measure one. Each link is a pair of plates, one each side:
+	// the inner links' plates sit either side of the rollers, the outer links' plates outside those, riveted by the pins.
+	constexpr float InnerWidth = 0.235f;        // between the inner plates: the roller's width
+	constexpr float InnerPlateThickness = 0.09f;
+	constexpr float OuterPlateThickness = 0.08f;
+	constexpr float InnerPlateHeight = 0.74f;   // at the ends, round the pins
+	constexpr float InnerPlateWaist = 0.6f;     // at the middle, between the pins
+	constexpr float OuterPlateHeight = 0.72f;
+	constexpr float OuterPlateWaist = 0.56f;
+	constexpr float RollerDiameter = 0.775f;
+	constexpr float RollerWidth = InnerWidth;
+	constexpr float PinDiameter = 0.37f;
+	constexpr float PinLength = InnerWidth + 2.f * (InnerPlateThickness + OuterPlateThickness) + 0.04f;
+	// Where each plate's middle sits across the chain, from its centre line.
+	constexpr float InnerPlateOffset = 0.5f * InnerWidth + 0.5f * InnerPlateThickness;
+	constexpr float OuterPlateOffset = 0.5f * InnerWidth + InnerPlateThickness + 0.5f * OuterPlateThickness;
+
+	/**
+	 * A chain plate: the figure-8 ("dogbone") outline, round at each pin and narrower at the waist between them, made
+	 * thick. It lies along X with its pins at -Pitch/2 and +Pitch/2, its face across Y. Every face is made both ways
+	 * round, so it shows from either side whatever the triangle order.
+	 */
+	UStaticMesh* MakePlateMesh(const TCHAR* Name, float Height, float Waist, float Thickness)
+	{
+		const float Radius = 0.5f * Height;
+		const float Half = 0.5f * URidgeChain::Pitch;
+		constexpr int32 ArcSteps = 12;
+		constexpr int32 WaistSteps = 8;
+		// The outline, anticlockwise in X-Z from the front pin's bottom: round the front end, along the top waist,
+		// round the back end, along the bottom waist.
+		TArray<FVector2f> Outline;
+		for (int32 Step = 0; Step <= ArcSteps; ++Step)
+		{
+			const float Angle = -HALF_PI + PI * Step / ArcSteps;
+			Outline.Add(FVector2f(Half + Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle)));
+		}
+		auto WaistZ = [Radius, Waist, Half](float X) { const float T = X / Half; return 0.5f * Waist + (Radius - 0.5f * Waist) * T * T; };
+		for (int32 Step = 1; Step < WaistSteps; ++Step)
+		{
+			const float X = Half - 2.f * Half * Step / WaistSteps;
+			Outline.Add(FVector2f(X, WaistZ(X)));
+		}
+		for (int32 Step = 0; Step <= ArcSteps; ++Step)
+		{
+			const float Angle = HALF_PI + PI * Step / ArcSteps;
+			Outline.Add(FVector2f(-Half + Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle)));
+		}
+		for (int32 Step = 1; Step < WaistSteps; ++Step)
+		{
+			const float X = -Half + 2.f * Half * Step / WaistSteps;
+			Outline.Add(FVector2f(X, -WaistZ(X)));
+		}
+
+		FMeshDescription Mesh;
+		FStaticMeshAttributes Attributes(Mesh);
+		Attributes.Register();
+		TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
+		TVertexInstanceAttributesRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+		TVertexInstanceAttributesRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+		UVs.SetNumChannels(1);
+		const FPolygonGroupID Group = Mesh.CreatePolygonGroup();
+		Attributes.GetPolygonGroupMaterialSlotNames()[Group] = TEXT("Plate");
+
+		auto Corner = [&](const FVector3f& Position, const FVector3f& Normal)
+		{
+			const FVertexID Vertex = Mesh.CreateVertex();
+			Positions[Vertex] = Position;
+			const FVertexInstanceID Instance = Mesh.CreateVertexInstance(Vertex);
+			Normals[Instance] = Normal;
+			UVs.Set(Instance, 0, FVector2f(Position.X, Position.Z));
+			return Instance;
+		};
+		auto Triangle = [&](FVertexInstanceID A, FVertexInstanceID B, FVertexInstanceID C)
+		{
+			Mesh.CreateTriangle(Group, { A, B, C });
+			Mesh.CreateTriangle(Group, { A, C, B });
+		};
+
+		// Both faces: a fan from the plate's middle (the outline is seen whole from there).
+		const int32 Count = Outline.Num();
+		for (const float Side : { -1.f, 1.f })
+		{
+			const float Y = 0.5f * Thickness * Side;
+			const FVector3f Normal(0.f, Side, 0.f);
+			const FVertexInstanceID Middle = Corner(FVector3f(0.f, Y, 0.f), Normal);
+			TArray<FVertexInstanceID> Ring;
+			for (const FVector2f& Point : Outline)
+			{
+				Ring.Add(Corner(FVector3f(Point.X, Y, Point.Y), Normal));
+			}
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				Triangle(Middle, Ring[Index], Ring[(Index + 1) % Count]);
+			}
+		}
+		// The edge all the way round.
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const FVector2f& A = Outline[Index];
+			const FVector2f& B = Outline[(Index + 1) % Count];
+			const FVector2f Edge = B - A;
+			const FVector3f Normal = FVector3f(Edge.Y, 0.f, -Edge.X).GetSafeNormal();
+			const float Y = 0.5f * Thickness;
+			const FVertexInstanceID A0 = Corner(FVector3f(A.X, -Y, A.Y), Normal);
+			const FVertexInstanceID A1 = Corner(FVector3f(A.X, Y, A.Y), Normal);
+			const FVertexInstanceID B0 = Corner(FVector3f(B.X, -Y, B.Y), Normal);
+			const FVertexInstanceID B1 = Corner(FVector3f(B.X, Y, B.Y), Normal);
+			Triangle(A0, B0, B1);
+			Triangle(A0, B1, A1);
+		}
+
+		// Kept outside the level, so Play's copy of the level shares it instead of copying it.
+		UStaticMesh* Plate = NewObject<UStaticMesh>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UStaticMesh::StaticClass(), Name), RF_Transient);
+		Plate->GetStaticMaterials().Add(FStaticMaterial(nullptr, TEXT("Plate")));
+		UStaticMesh::FBuildMeshDescriptionsParams Params;
+		Params.bBuildSimpleCollision = false;
+		Params.bFastBuild = true;
+		Params.bAllowCpuAccess = true;
+		Plate->BuildFromMeshDescriptions({ &Mesh }, Params);
+		return Plate;
+	}
 
 	/** Sprockets are sized by where the chain's pins sit on them: the pitch circle. */
 	float PitchRadius(int32 Teeth)
@@ -159,63 +277,82 @@ URidgeChain::URidgeChain()
 	MassGrams = 280.f;
 }
 
-void URidgeChain::SetLinkMeshes(UInstancedStaticMeshComponent* InOuter, UInstancedStaticMeshComponent* InInner, UInstancedStaticMeshComponent* InRollers)
+void URidgeChain::SetLinkMeshes(UInstancedStaticMeshComponent* InOuter, UInstancedStaticMeshComponent* InInner, UInstancedStaticMeshComponent* InRollers, UInstancedStaticMeshComponent* InPinParts)
 {
 	OuterPlates = InOuter;
 	InnerPlates = InInner;
 	Rollers = InRollers;
+	PinParts = InPinParts;
 }
 
 void URidgeChain::SetLinkCount(int32 Links)
 {
 	LinkCount = FMath::Max(0, Links - Links % 2);
 	Pins.Reset();
-	if (!OuterPlates || !InnerPlates || !Rollers)
+	if (!OuterPlates || !InnerPlates || !Rollers || !PinParts)
 	{
 		return;
 	}
-	for (UInstancedStaticMeshComponent* Part : { OuterPlates.Get(), InnerPlates.Get(), Rollers.Get() })
+	// The plates' figure-8 shapes are made here, once: the editor's engine shapes have no such part.
+	using namespace RidgeDrivetrainParts;
+	if (!OuterPlateMesh)
+	{
+		OuterPlateMesh = MakePlateMesh(TEXT("ChainOuterPlate"), OuterPlateHeight, OuterPlateWaist, OuterPlateThickness);
+		InnerPlateMesh = MakePlateMesh(TEXT("ChainInnerPlate"), InnerPlateHeight, InnerPlateWaist, InnerPlateThickness);
+	}
+	OuterPlates->SetStaticMesh(OuterPlateMesh);
+	InnerPlates->SetStaticMesh(InnerPlateMesh);
+	for (UInstancedStaticMeshComponent* Part : { OuterPlates.Get(), InnerPlates.Get(), Rollers.Get(), PinParts.Get() })
 	{
 		Part->ClearInstances();
 	}
+	// Two plates per link (one each side), half the links outer and half inner; a roller and a pin at every joint.
 	TArray<FTransform> Rest;
-	Rest.Init(FTransform::Identity, LinkCount / 2);
+	Rest.Init(FTransform::Identity, LinkCount);
 	OuterPlates->AddInstances(Rest, false);
 	InnerPlates->AddInstances(Rest, false);
-	Rest.Init(FTransform::Identity, LinkCount);
 	Rollers->AddInstances(Rest, false);
+	PinParts->AddInstances(Rest, false);
 }
 
 void URidgeChain::LayLinks(const TArray<FVector>& InPins)
 {
 	Pins = InPins;
-	if (Pins.Num() != LinkCount || LinkCount < 2 || !OuterPlates || !InnerPlates || !Rollers)
+	if (Pins.Num() != LinkCount || LinkCount < 2 || !OuterPlates || !InnerPlates || !Rollers || !PinParts)
 	{
 		return;
 	}
-	// Each link spans two pins; outer and inner links alternate, with a roller on every pin.
+	// Each link spans two pins; outer and inner links alternate, a plate each side, with a roller and a pin at every joint.
 	using namespace RidgeDrivetrainParts;
-	const FBox CubeBounds = OuterPlates->GetStaticMesh() ? OuterPlates->GetStaticMesh()->GetBoundingBox() : FBox(FVector(-50.f), FVector(50.f));
 	const FBox CylinderBounds = Rollers->GetStaticMesh() ? Rollers->GetStaticMesh()->GetBoundingBox() : FBox(FVector(-50.f), FVector(50.f));
 	TArray<FTransform> Outer;
 	TArray<FTransform> Inner;
 	TArray<FTransform> Round;
-	Outer.Reserve(LinkCount / 2);
-	Inner.Reserve(LinkCount / 2);
+	TArray<FTransform> Through;
+	Outer.Reserve(LinkCount);
+	Inner.Reserve(LinkCount);
 	Round.Reserve(LinkCount);
+	Through.Reserve(LinkCount);
 	const FQuat RollerTurn = FRotationMatrix::MakeFromZ(FVector(0.f, 1.f, 0.f)).ToQuat();
 	const FVector RollerScale = FVector(RollerDiameter, RollerDiameter, RollerWidth) / CylinderBounds.GetSize();
+	const FVector PinScale = FVector(PinDiameter, PinDiameter, PinLength) / CylinderBounds.GetSize();
 	for (int32 Link = 0; Link < LinkCount; ++Link)
 	{
 		const FVector& From = Pins[Link];
 		const FVector& To = Pins[(Link + 1) % LinkCount];
 		const bool bOuter = Link % 2 == 0;
 		const FQuat Along = FRotationMatrix::MakeFromXY(To - From, FVector(0.f, 1.f, 0.f)).ToQuat();
-		const FVector Scale = (bOuter ? OuterPlateSize : InnerPlateSize) / CubeBounds.GetSize();
-		(bOuter ? Outer : Inner).Add(FTransform(Along, 0.5f * (From + To) - Along.RotateVector(Scale * CubeBounds.GetCenter()), Scale));
+		const FVector Middle = 0.5f * (From + To);
+		const float Offset = bOuter ? OuterPlateOffset : InnerPlateOffset;
+		for (const float Side : { -1.f, 1.f })
+		{
+			(bOuter ? Outer : Inner).Add(FTransform(Along, Middle + Along.RotateVector(FVector(0.f, Side * Offset, 0.f))));
+		}
 		Round.Add(FTransform(RollerTurn, From - RollerTurn.RotateVector(RollerScale * CylinderBounds.GetCenter()), RollerScale));
+		Through.Add(FTransform(RollerTurn, From - RollerTurn.RotateVector(PinScale * CylinderBounds.GetCenter()), PinScale));
 	}
 	OuterPlates->BatchUpdateInstancesTransforms(0, Outer, false, true);
 	InnerPlates->BatchUpdateInstancesTransforms(0, Inner, false, true);
 	Rollers->BatchUpdateInstancesTransforms(0, Round, false, true);
+	PinParts->BatchUpdateInstancesTransforms(0, Through, false, true);
 }

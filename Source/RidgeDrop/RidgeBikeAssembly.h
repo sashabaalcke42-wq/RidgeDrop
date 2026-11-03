@@ -285,6 +285,7 @@ public:
 	UInstancedStaticMeshComponent* GetChainOuterPlates() const { return ChainOuterPlates; }
 	UInstancedStaticMeshComponent* GetChainInnerPlates() const { return ChainInnerPlates; }
 	UInstancedStaticMeshComponent* GetChainRollers() const { return ChainRollers; }
+	UInstancedStaticMeshComponent* GetChainPinParts() const { return ChainPins; }
 
 	/** The two joints between the links and the rear triangle, as seen from each side. They must always meet. */
 	USceneComponent* GetLowerLinkRearEnd() const { return LowerLinkRearEnd; }
@@ -418,6 +419,7 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Chain") TObjectPtr<UInstancedStaticMeshComponent> ChainOuterPlates;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Chain") TObjectPtr<UInstancedStaticMeshComponent> ChainInnerPlates;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Chain") TObjectPtr<UInstancedStaticMeshComponent> ChainRollers;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Chain") TObjectPtr<UInstancedStaticMeshComponent> ChainPins;
 
 	// Our "X2-style air" shock (B5), built from the engine's cylinder: frame-end parts, then lower-eye parts.
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirTopEye;

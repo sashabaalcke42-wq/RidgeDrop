@@ -18,7 +18,10 @@ public class RidgeDrop : ModuleRules
 			// Generated meshes: the wheel's rim and tyre rings.
 			"ProceduralMeshComponent",
 			// Finding the imported reference model's parts.
-			"AssetRegistry"
+			"AssetRegistry",
+			// Building the chain plates' figure-8 meshes in code.
+			"MeshDescription",
+			"StaticMeshDescription"
 		});
 
 		// The automatic tests drive Play-In-Editor, which lives in the editor-only UnrealEd module.

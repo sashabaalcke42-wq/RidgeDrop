@@ -5,6 +5,7 @@
 #include "RidgeDrivetrainParts.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UStaticMesh;
 
 /**
  * The bottom bracket: the bearings in the frame's shell that the crankset's spindle turns in. Bolted into the frame at
@@ -195,12 +196,13 @@ public:
 	static constexpr float Pitch = 1.27f;
 
 	/** The chain's link parts (made by the bike, which hangs them on this part). */
-	void SetLinkMeshes(UInstancedStaticMeshComponent* InOuter, UInstancedStaticMeshComponent* InInner, UInstancedStaticMeshComponent* InRollers);
+	void SetLinkMeshes(UInstancedStaticMeshComponent* InOuter, UInstancedStaticMeshComponent* InInner, UInstancedStaticMeshComponent* InRollers, UInstancedStaticMeshComponent* InPinParts);
 	UInstancedStaticMeshComponent* GetOuterPlates() const { return OuterPlates; }
 	UInstancedStaticMeshComponent* GetInnerPlates() const { return InnerPlates; }
 	UInstancedStaticMeshComponent* GetRollers() const { return Rollers; }
+	UInstancedStaticMeshComponent* GetPinParts() const { return PinParts; }
 
-	/** Fits a chain of this many links (even), making a link of each kind per pair. */
+	/** Fits a chain of this many links (even): two plates per link, a roller and a pin at every joint. */
 	void SetLinkCount(int32 Links);
 	int32 GetLinkCount() const { return LinkCount; }
 
@@ -212,6 +214,9 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> OuterPlates;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> InnerPlates;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Rollers;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> PinParts;
+	UPROPERTY(Transient) TObjectPtr<UStaticMesh> OuterPlateMesh;
+	UPROPERTY(Transient) TObjectPtr<UStaticMesh> InnerPlateMesh;
 	int32 LinkCount = 0;
 	TArray<FVector> Pins;
 };
