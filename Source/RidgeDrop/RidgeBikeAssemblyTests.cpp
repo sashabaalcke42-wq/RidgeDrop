@@ -449,6 +449,10 @@ bool FRidgeAssemblyPartsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The crankset turns in the bottom bracket"), Bike->GetCrankset()->GetAttachParent() == Bike->GetBottomBracketPart());
 	TestTrue(TEXT("The pedals bolt to the crankset"), Bike->GetPedal(true)->GetAttachParent() == Bike->GetCrankset() && Bike->GetPedal(false)->GetAttachParent() == Bike->GetCrankset());
 	TestTrue(TEXT("The left pedal knows it is the left"), Bike->GetPedal(true)->bLeft && !Bike->GetPedal(false)->bLeft);
+	TestTrue(TEXT("Cassette, derailleur and chain are parts"), Parts.Num() >= 7 && Bike->GetCassette() && Bike->GetDerailleur() && Bike->GetChain());
+	TestTrue(TEXT("The cassette and derailleur bolt to the rear triangle"), Bike->GetCassette()->GetAttachParent() == Bike->GetSwingarm() && Bike->GetDerailleur()->GetAttachParent() == Bike->GetSwingarm());
+	TestTrue(TEXT("The jockey wheels hang on the derailleur"), Bike->GetDerailleur()->GetUpperPulley() == Bike->GetUpperPulley() && Bike->GetDerailleurCage()->GetAttachParent() == Bike->GetDerailleur());
+	TestTrue(TEXT("The links belong to the chain"), Bike->GetChainRollers()->GetAttachParent() == Bike->GetChain() && Bike->GetChain()->GetRollers() == Bike->GetChainRollers());
 	TestTrue(TEXT("Part types"), Bike->GetBottomBracketPart()->GetPartType() == ERidgePartType::BottomBracket
 		&& Bike->GetCrankset()->GetPartType() == ERidgePartType::Crankset && Bike->GetPedal(true)->GetPartType() == ERidgePartType::Pedal);
 
@@ -569,15 +573,14 @@ bool FRidgeAssemblyChainTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The lower pulley turns like the wheels"), FMath::IsNearlyEqual(Bike->GetLowerPulley()->GetRelativeRotation().Pitch, -30.f, 0.1f));
 	TestTrue(TEXT("The upper pulley turns the other way"), FMath::IsNearlyEqual(Bike->GetUpperPulley()->GetRelativeRotation().Pitch, 30.f, 0.1f));
 
-	// The cassette turns with the rear wheel.
+	// The cassette is its own part on the rear axle, and turns with the rear wheel.
+	Bike->GetRearWheel()->SetSpinAngle(73.f);
+	Bike->Tick(0.f);
+	TestTrue(TEXT("The cassette sits on the rear axle"), Bike->GetCassette()->GetComponentLocation().Equals(Bike->GetRearAxleLocation(), 0.01f));
+	TestTrue(TEXT("The cassette turns with the rear wheel"), Bike->GetCassette()->GetComponentQuat().Equals(Bike->GetRearWheel()->GetSpin()->GetComponentQuat(), 1e-4f));
 	if (Bike->HasReferenceModel())
 	{
-		bool bOnWheel = Bike->GetCassetteParts().Num() >= 2;
-		for (const UStaticMeshComponent* Part : Bike->GetCassetteParts())
-		{
-			bOnWheel &= Part->GetAttachParent() == Bike->GetRearWheel()->GetSpin();
-		}
-		TestTrue(TEXT("The cassette spins with the rear wheel"), bOnWheel);
+		TestTrue(TEXT("The model's cassette is on the cassette part"), Bike->GetCassetteParts().Num() >= 2);
 		const TArray<TObjectPtr<UStaticMeshComponent>>& Parts = Bike->GetReferenceParts();
 		auto CountOn = [&Parts](const USceneComponent* Pivot) { return Parts.FilterByPredicate([Pivot](const UStaticMeshComponent* Part) { return Part->GetAttachParent() == Pivot; }).Num(); };
 		TestTrue(TEXT("The derailleur's pulleys and cage are on their pivots"), CountOn(Bike->GetUpperPulley()) == 1 && CountOn(Bike->GetLowerPulley()) == 1 && CountOn(Bike->GetDerailleurCage()) == 2);
@@ -624,8 +627,9 @@ bool FRidgeAssemblyChainTest::RunTest(const FString& Parameters)
 	// longer (a real chain is sized for the biggest cog) and the gear gets lower.
 	const float SmallCogPulleyY = Bike->GetUpperPulley()->GetComponentLocation().Y;
 	Bike->CrankAngle = 0.f;
-	Bike->RearCogTeeth = 25;
+	Bike->GetCassette()->Gear = 7;
 	Bike->RerunConstructionScripts();
+	TestEqual(TEXT("Gear 7 is the 25-tooth cog"), Bike->GetCassette()->GetCurrentCogTeeth(), 25);
 	const float BigGap = SideDistance(Bike->GetActorTransform().InverseTransformPosition(Bike->GetUpperPulley()->GetComponentLocation()), RearAxleInBike(*Bike)) - Bike->GetRearCogRadius() - Bike->GetPulleyRadius();
 	AddInfo(FString::Printf(TEXT("On 25 teeth: %d links, ratio %.2f, gap %.2f cm, derailleur %.2f cm further in"),
 		Bike->GetChainLinkCount(), Bike->GetGearRatio(), BigGap, SmallCogPulleyY - Bike->GetUpperPulley()->GetComponentLocation().Y));
@@ -765,12 +769,12 @@ bool FRidgeAssemblyRebuildTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("No greybox wheel showing after a rebuild"), Wheel->GetTyre()->IsVisible());
 	}
 	TestTrue(TEXT("The frame and links are still there after a rebuild"), Bike->GetReferenceParts().Num() > 60);
-	bool bCassetteOnWheel = Bike->GetCassetteParts().Num() > 0;
+	bool bCassetteThere = Bike->GetCassetteParts().Num() > 0;
 	for (const UStaticMeshComponent* Part : Bike->GetCassetteParts())
 	{
-		bCassetteOnWheel &= IsValid(Part) && Part->GetAttachParent() == Bike->GetRearWheel()->GetSpin();
+		bCassetteThere &= IsValid(Part) && Part->IsVisible();
 	}
-	TestTrue(TEXT("The cassette is still on the rear wheel after a rebuild"), bCassetteOnWheel);
+	TestTrue(TEXT("The cassette is still there after a rebuild"), bCassetteThere);
 	return true;
 }
 

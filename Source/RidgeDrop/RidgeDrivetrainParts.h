@@ -4,6 +4,8 @@
 #include "RidgePart.h"
 #include "RidgeDrivetrainParts.generated.h"
 
+class UInstancedStaticMeshComponent;
+
 /**
  * The bottom bracket: the bearings in the frame's shell that the crankset's spindle turns in. Bolted into the frame at
  * the bottom bracket; the crankset hangs off it.
@@ -87,4 +89,129 @@ public:
 
 private:
 	float CrankAngle = 0.f;
+};
+
+/**
+ * The cassette: the stack of rear cogs on the rear hub, turning with the rear wheel. Bolted onto the rear triangle at
+ * the rear axle; it spins itself to the wheel's angle. Gear 1 is the smallest cog, outermost; the highest gear is the
+ * biggest, innermost.
+ */
+UCLASS(ClassGroup = (Ridge), meta = (BlueprintSpawnableComponent))
+class RIDGEDROP_API URidgeCassette : public URidgePart
+{
+	GENERATED_BODY()
+
+public:
+	URidgeCassette();
+
+	/** Teeth on each cog, smallest first. A DH cassette has 7 cogs. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cassette")
+	TArray<int32> CogTeeth = { 11, 12, 13, 15, 17, 21, 25 };
+
+	/** The gear the chain is on: 1 = the smallest cog. The derailleur moves across and out to sit under it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cassette", meta = (ClampMin = "1", ClampMax = "7"))
+	int32 Gear = 1;
+
+	/** How far out from the wheel's middle the smallest and biggest cogs' teeth are (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cassette")
+	float SmallCogOffset = 4.55f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cassette")
+	float BigCogOffset = 3.35f;
+
+	/** Teeth on the cog the chain is on. */
+	UFUNCTION(BlueprintPure, Category = "Cassette")
+	int32 GetCurrentCogTeeth() const;
+
+	/** How far out from the wheel's middle the chain's cog is (cm). */
+	float GetCurrentCogOffset() const;
+
+	/** Pitch circle radius of the chain's cog (cm). */
+	float GetCurrentCogRadius() const;
+
+	/** Turns the cassette to the rear wheel's angle (degrees, positive rolls forward). */
+	void SetSpinAngle(float Degrees);
+
+	float GetSpinAngle() const { return SpinAngle; }
+
+private:
+	int32 GearIndex() const;
+	float SpinAngle = 0.f;
+};
+
+/**
+ * The rear derailleur: hangs from the rear triangle and holds the chain on the chosen cog. The part itself is the
+ * moving body that shifts under that cog; its cage swings about the upper jockey wheel to keep the chain taut, and both
+ * jockey wheels spin with the chain.
+ */
+UCLASS(ClassGroup = (Ridge), meta = (BlueprintSpawnableComponent))
+class RIDGEDROP_API URidgeDerailleur : public URidgePart
+{
+	GENERATED_BODY()
+
+public:
+	URidgeDerailleur();
+
+	/** Teeth on each jockey wheel. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Derailleur", meta = (ClampMin = "10", ClampMax = "16"))
+	int32 PulleyTeeth = 12;
+
+	/** Gap between the chain's cog and the upper jockey wheel, between their pitch circles (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Derailleur", meta = (ClampMin = "0.2", ClampMax = "2"))
+	float PulleyGap = 0.5f;
+
+	/** Pitch circle radius of the jockey wheels (cm). */
+	float GetPulleyRadius() const;
+
+	/** The cage and jockey wheels (made by the bike, which hangs them on this part). */
+	void SetPivots(USceneComponent* InCage, USceneComponent* InUpperPulley, USceneComponent* InLowerPulley);
+	USceneComponent* GetCage() const { return Cage; }
+	USceneComponent* GetUpperPulley() const { return UpperPulley; }
+	USceneComponent* GetLowerPulley() const { return LowerPulley; }
+
+	/** Swings the cage (radians, a pitch about the upper jockey wheel) and spins the jockey wheels for this much chain run (cm). */
+	void SetCageAndChain(float CageAngle, float ChainTravel);
+
+private:
+	UPROPERTY() TObjectPtr<USceneComponent> Cage;
+	UPROPERTY() TObjectPtr<USceneComponent> UpperPulley;
+	UPROPERTY() TObjectPtr<USceneComponent> LowerPulley;
+};
+
+/**
+ * The chain: whole links of half-inch pitch, laid on the path round the chainring, the cog and the jockey wheels.
+ * Outer and inner links alternate, with a roller on every pin. Sits at the bottom bracket; its links are placed in the
+ * bike's own space.
+ */
+UCLASS(ClassGroup = (Ridge), meta = (BlueprintSpawnableComponent))
+class RIDGEDROP_API URidgeChain : public URidgePart
+{
+	GENERATED_BODY()
+
+public:
+	URidgeChain();
+
+	/** Distance between pins (cm): half an inch. */
+	static constexpr float Pitch = 1.27f;
+
+	/** The chain's link parts (made by the bike, which hangs them on this part). */
+	void SetLinkMeshes(UInstancedStaticMeshComponent* InOuter, UInstancedStaticMeshComponent* InInner, UInstancedStaticMeshComponent* InRollers);
+	UInstancedStaticMeshComponent* GetOuterPlates() const { return OuterPlates; }
+	UInstancedStaticMeshComponent* GetInnerPlates() const { return InnerPlates; }
+	UInstancedStaticMeshComponent* GetRollers() const { return Rollers; }
+
+	/** Fits a chain of this many links (even), making a link of each kind per pair. */
+	void SetLinkCount(int32 Links);
+	int32 GetLinkCount() const { return LinkCount; }
+
+	/** Lays the links on these pins (one per link, in the chain's order, in the bike's own space). */
+	void LayLinks(const TArray<FVector>& InPins);
+	const TArray<FVector>& GetPins() const { return Pins; }
+
+private:
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> OuterPlates;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> InnerPlates;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Rollers;
+	int32 LinkCount = 0;
+	TArray<FVector> Pins;
 };

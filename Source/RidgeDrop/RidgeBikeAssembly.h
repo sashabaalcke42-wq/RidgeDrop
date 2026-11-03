@@ -40,9 +40,11 @@ enum class ERidgeShockType : uint8
  * Bolted-on parts are their own components (URidgePart), so each can later be swapped:
  *   BottomBracketPart       the bottom bracket in the frame's shell; the Crankset part turns in it (CrankAngle)
  *   Left/RightPedal         on the end of each crank arm, turned back the other way so the pedals stay level
- *   DerailleurBody/Cage     the rear derailleur under the chosen cog; its cage swings about the upper pulley to keep
- *                           the chain taut as the rear end moves, and both pulleys spin with the chain
- * The chain is our own: whole links on a path around the chainring, the cog and the two pulleys, moving as the cranks turn.
+ *   Cassette                on the rear axle, spinning with the rear wheel; its Gear picks the chain's cog
+ *   Derailleur              under the chosen cog; its cage swings about the upper pulley to keep the chain taut as
+ *                           the rear end moves, and both pulleys spin with the chain
+ *   Chain                   our own: whole links on a path round the chainring, the cog and the two pulleys,
+ *                           moving as the cranks turn
  */
 UCLASS()
 class RIDGEDROP_API ARidgeBikeAssembly : public AActor
@@ -108,21 +110,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "14", ClampMax = "23"))
 	float RearRotorDiameter = 20.f;
 
-	// --- Drivetrain (Bike step B6). Crank length and chainring teeth are the crankset part's own settings. ---
+	// --- Drivetrain (Bike step B6). The settings are the parts' own: crank length and chainring on the crankset, the
+	// gear on the cassette, the jockey wheels on the derailleur. ---
 
-	/**
-	 * Teeth on the rear cog the chain is on: the gear. A DH cassette runs 7 cogs from 11 (smallest, outside) to 25 teeth.
-	 * The derailleur moves across and out to sit under the chosen cog, as a real one does when it shifts.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Drivetrain", meta = (ClampMin = "11", ClampMax = "25"))
-	int32 RearCogTeeth = 11;
-
-	/** Rear wheel turns per crank turn: chainring teeth over cog teeth. */
+	/** Rear wheel turns per crank turn: chainring teeth over the teeth of the cog the chain is on. */
 	UFUNCTION(BlueprintPure, Category = "Drivetrain")
 	float GetGearRatio() const;
 
 	/** Links in the chain: a whole, even number, fitted to the chain's path with the suspension fully extended. */
-	int32 GetChainLinkCount() const { return ChainLinkCount; }
+	int32 GetChainLinkCount() const { return Chain->GetLinkCount(); }
 
 	/** Length of the chain's path right now (cm). The derailleur cage swings to keep it equal to the chain's length. */
 	float GetChainPathLength() const { return ChainPathLength; }
@@ -131,7 +127,7 @@ public:
 	float GetDerailleurCageAngle() const { return DerailleurCageAngle; }
 
 	/** The chain's pins (where one link joins the next) right now, in the bike's own space (from the bottom bracket). */
-	const TArray<FVector>& GetChainPins() const { return ChainPins; }
+	const TArray<FVector>& GetChainPins() const { return Chain->GetPins(); }
 
 	/** Pitch circle radius (cm) of the chainring, the rear cog and the derailleur pulleys: where the chain's pins sit. */
 	float GetChainringRadius() const;
@@ -263,15 +259,20 @@ public:
 	 * The rear derailleur on the rear triangle: its moving body (shifted under the chosen cog), the cage that swings about
 	 * the upper pulley, and the two pulleys that spin as the chain runs.
 	 */
-	USceneComponent* GetDerailleurBody() const { return DerailleurBody; }
+	USceneComponent* GetDerailleurBody() const { return Derailleur; }
 	USceneComponent* GetDerailleurCage() const { return DerailleurCage; }
 	USceneComponent* GetUpperPulley() const { return UpperPulley; }
 	USceneComponent* GetLowerPulley() const { return LowerPulley; }
 
-	/** The model's cassette, fixed to the rear wheel's spinning part. */
-	const TArray<TObjectPtr<UStaticMeshComponent>>& GetCassetteParts() const { return CassetteParts; }
+	/** The rear drivetrain parts (modular parts step 2). */
+	URidgeCassette* GetCassette() const { return Cassette; }
+	URidgeDerailleur* GetDerailleur() const { return Derailleur; }
+	URidgeChain* GetChain() const { return Chain; }
 
-	/** Our chain: outer plates, inner plates and rollers, one of each per pair of links. */
+	/** The model's cassette meshes, on the cassette part. */
+	TArray<UStaticMeshComponent*> GetCassetteParts() const;
+
+	/** Our chain's links: outer plates, inner plates and rollers, one of each per pair of links. */
 	UInstancedStaticMeshComponent* GetChainOuterPlates() const { return ChainOuterPlates; }
 	UInstancedStaticMeshComponent* GetChainInnerPlates() const { return ChainInnerPlates; }
 	UInstancedStaticMeshComponent* GetChainRollers() const { return ChainRollers; }
@@ -382,7 +383,9 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeCrankset> Crankset;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgePedal> LeftPedal;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgePedal> RightPedal;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> DerailleurBody;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeCassette> Cassette;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeDerailleur> Derailleur;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeChain> Chain;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> DerailleurCage;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> UpperPulley;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> LowerPulley;
@@ -426,7 +429,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Spring;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> FrontWheelParts;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> RearWheelParts;
-	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> CassetteParts;
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FrameMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> StanchionMaterial;
@@ -457,9 +459,7 @@ private:
 	float TestCrankAngle = 0.f;
 	float LastRearSpinAngle = -1.f;
 
-	/** The chain: its link count, its path length and the cage angle right now, and where its pins are. */
-	int32 ChainLinkCount = 0;
+	/** The chain's path length and the cage angle right now. */
 	float ChainPathLength = 0.f;
 	float DerailleurCageAngle = 0.f;
-	TArray<FVector> ChainPins;
 };

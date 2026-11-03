@@ -85,33 +85,16 @@ namespace RidgeBikeAssembly
 	// The model's crank arms, from the bottom bracket to the pedal spindles.
 	constexpr float ModelCrankLength = 18.4f;
 
-	// The drivetrain. A bike chain's pins are half an inch apart; sprockets are sized by where the pins sit (the pitch
-	// circle). The model's derailleur is on the smallest cog with its upper pulley a little too close to it for a real
-	// chain to pass, so the derailleur is moved to sit PulleyGap below whichever cog is chosen (a real derailleur's
-	// slanted parallelogram does the same as it shifts). Model space: X across the bike (+ right), Y back, Z up.
-	constexpr float ChainPitch = 1.27f;
-	constexpr int32 PulleyTeeth = 12;
-	constexpr float PulleyGap = 0.5f;
+	// The drivetrain. The model's derailleur is on the smallest cog with its upper pulley a little too close to it for a
+	// real chain to pass, so the derailleur is moved to sit its PulleyGap below whichever cog is chosen (a real
+	// derailleur's slanted parallelogram does the same as it shifts). Model space: X across the bike (+ right), Y back, Z up.
+	constexpr float ChainPitch = URidgeChain::Pitch;
 	const FVector ModelUpperPulley(4.78f, 63.31f, -24.03f);
 	const FVector ModelLowerPulley(4.78f, 66.375f, -32.795f);
 	constexpr float ModelChainringX = 4.915f;
-	constexpr float ModelSmallCogX = 3.85f;
-	constexpr float ModelLargeCogX = 2.65f;
-	// The model's cassette sits too far in, among the spokes; it is moved this far out from the wheel's middle.
+	// The model's cassette sits too far in, among the spokes; it is moved this far out from the wheel's middle (the
+	// cassette part's cog offsets include this).
 	constexpr float CassetteOutboard = 0.7f;
-	constexpr int32 SmallCogTeeth = 11;
-	constexpr int32 LargeCogTeeth = 25;
-
-	// Chain parts (cm): outer and inner plates (length, width across the bike, height) and the rollers.
-	const FVector OuterPlateSize(1.95f, 0.74f, 0.82f);
-	const FVector InnerPlateSize(1.85f, 0.56f, 0.74f);
-	constexpr float RollerDiameter = 0.78f;
-	constexpr float RollerWidth = 0.6f;
-
-	float PitchRadius(int32 Teeth)
-	{
-		return 0.5f * ChainPitch / FMath::Sin(PI / FMath::Max(Teeth, 3));
-	}
 
 	/**
 	 * The chain's path in the bike's side plane: four circles in the order the chain runs through them when pedalling
@@ -468,11 +451,18 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	RightPedal = CreateDefaultSubobject<URidgePedal>(TEXT("RightPedal"));
 	RightPedal->SetupAttachment(Crankset);
 
-	// The rear derailleur rides on the rear triangle; its cage swings about the upper pulley.
-	DerailleurBody = MakePoint(this, TEXT("DerailleurBody"), Swingarm);
-	DerailleurCage = MakePoint(this, TEXT("DerailleurCage"), DerailleurBody);
+	// The rear drivetrain parts: the cassette on the rear axle, the derailleur on the rear triangle (its cage swings
+	// about the upper pulley), and the chain.
+	Cassette = CreateDefaultSubobject<URidgeCassette>(TEXT("Cassette"));
+	Cassette->SetupAttachment(Swingarm);
+	Derailleur = CreateDefaultSubobject<URidgeDerailleur>(TEXT("Derailleur"));
+	Derailleur->SetupAttachment(Swingarm);
+	DerailleurCage = MakePoint(this, TEXT("DerailleurCage"), Derailleur);
 	UpperPulley = MakePoint(this, TEXT("UpperPulley"), DerailleurCage);
 	LowerPulley = MakePoint(this, TEXT("LowerPulley"), DerailleurCage);
+	Derailleur->SetPivots(DerailleurCage, UpperPulley, LowerPulley);
+	Chain = CreateDefaultSubobject<URidgeChain>(TEXT("Chain"));
+	Chain->SetupAttachment(BottomBracket);
 
 	// Our air shock, made of the engine's cylinder (and cube for the flat eyelet tabs): the head, reservoir, adjusters
 	// and gold body ride on the shock axis, the air can on the lower eye, so the can slides up over the gold as the eyes
@@ -512,11 +502,11 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	AirLowerTab = MakeShockBox(TEXT("AirLowerTab"), ShockLowerEye);
 	AirLowerBushing = MakeShockPart(TEXT("AirLowerBushing"), ShockLowerEye);
 
-	// Our chain: one instance of each part per link pair, placed in the bike's own space as the chain moves.
+	// The chain's links, on the chain part: one instance of each per link pair, placed in the bike's own space.
 	auto MakeChainPart = [this](const TCHAR* Name, UStaticMesh* Mesh)
 	{
 		UInstancedStaticMeshComponent* Part = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
-		Part->SetupAttachment(BottomBracket);
+		Part->SetupAttachment(Chain);
 		Part->SetStaticMesh(Mesh);
 		MakeVisualOnly(Part);
 		return Part;
@@ -524,6 +514,7 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	ChainOuterPlates = MakeChainPart(TEXT("ChainOuterPlates"), Cube.Object);
 	ChainInnerPlates = MakeChainPart(TEXT("ChainInnerPlates"), Cube.Object);
 	ChainRollers = MakeChainPart(TEXT("ChainRollers"), Cylinder.Object);
+	Chain->SetLinkMeshes(ChainOuterPlates, ChainInnerPlates, ChainRollers);
 }
 
 void ARidgeBikeAssembly::OnConstruction(const FTransform& Transform)
@@ -556,6 +547,12 @@ void ARidgeBikeAssembly::BeginPlay()
 	BuildChain();
 	ShowShockType();
 	UpdatePose();
+
+	// Tick after the rear wheel, so the cassette follows its spin in the same frame.
+	if (ARidgeWheel* Wheel = GetRearWheel())
+	{
+		AddTickPrerequisiteActor(Wheel);
+	}
 
 	if (!HasReferenceModel() && GEngine)
 	{
@@ -711,6 +708,12 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	// The cassette turns with the rear wheel (the wheel ticks first, see BeginPlay).
+	if (const ARidgeWheel* Wheel = GetRearWheel())
+	{
+		Cassette->SetSpinAngle(Wheel->GetSpinAngle());
+	}
+
 	if (bTestMotion)
 	{
 		// Bars sway 20 degrees each way every 8 s; the fork works through its travel every 4 s and the rear every 6 s.
@@ -773,7 +776,20 @@ float ARidgeBikeAssembly::GetChainringRadius() const
 
 float ARidgeBikeAssembly::GetGearRatio() const
 {
-	return static_cast<float>(Crankset->ChainringTeeth) / FMath::Max(RearCogTeeth, 1);
+	return static_cast<float>(Crankset->ChainringTeeth) / FMath::Max(Cassette->GetCurrentCogTeeth(), 1);
+}
+
+TArray<UStaticMeshComponent*> ARidgeBikeAssembly::GetCassetteParts() const
+{
+	TArray<UStaticMeshComponent*> Parts;
+	for (UStaticMeshComponent* Part : ReferenceParts)
+	{
+		if (IsValid(Part) && Part->GetAttachParent() == Cassette)
+		{
+			Parts.Add(Part);
+		}
+	}
+	return Parts;
 }
 
 USceneComponent* ARidgeBikeAssembly::GetCrankSpindle() const
@@ -800,12 +816,12 @@ TArray<URidgePart*> ARidgeBikeAssembly::GetParts() const
 
 float ARidgeBikeAssembly::GetRearCogRadius() const
 {
-	return PitchRadius(RearCogTeeth);
+	return Cassette->GetCurrentCogRadius();
 }
 
 float ARidgeBikeAssembly::GetPulleyRadius() const
 {
-	return PitchRadius(PulleyTeeth);
+	return Derailleur->GetPulleyRadius();
 }
 
 float ARidgeBikeAssembly::ChainringPlaneY() const
@@ -815,9 +831,8 @@ float ARidgeBikeAssembly::ChainringPlaneY() const
 
 float ARidgeBikeAssembly::CogPlaneY() const
 {
-	// The cassette keeps its real size on the wheel: its smallest cog is outermost, its largest innermost.
-	const float Alpha = FMath::Clamp(static_cast<float>(RearCogTeeth - SmallCogTeeth) / (LargeCogTeeth - SmallCogTeeth), 0.f, 1.f);
-	return FMath::Lerp(ModelSmallCogX, ModelLargeCogX, Alpha) + CassetteOutboard;
+	// The cassette sits on the rear axle, in the middle of the bike; its cogs are out to the side by their own offsets.
+	return Cassette->GetCurrentCogOffset();
 }
 
 namespace RidgeBikeAssembly
@@ -842,7 +857,7 @@ namespace RidgeBikeAssembly
 float ARidgeBikeAssembly::MeasureChain(const FTransform& SwingarmToFrame, float CageAngle) const
 {
 	// The pulleys are placed through the derailleur's own pivots (in the rear triangle's space), with the cage swung.
-	FChainPath Path = ChainCircles(SwingarmToFrame, DerailleurBody->GetRelativeLocation() + DerailleurCage->GetRelativeLocation(),
+	FChainPath Path = ChainCircles(SwingarmToFrame, Derailleur->GetRelativeLocation() + DerailleurCage->GetRelativeLocation(),
 		LowerPulley->GetRelativeLocation(), Scaled(RearAxleLocation) - Scaled(LowerLinkRearPivot), CageAngle,
 		GetChainringRadius(), GetPulleyRadius(), GetRearCogRadius());
 	return SolveChainPath(Path) ? Path.Length : -1.f;
@@ -900,24 +915,12 @@ void ARidgeBikeAssembly::BuildChain()
 	// Whole links: the even number that best fits the path with the suspension extended and the cage as the model has
 	// it. The cage then swings a little to take up the difference, and more as the rear end moves.
 	const float RestLength = MeasureChain(SwingarmRest(), 0.f);
-	ChainLinkCount = RestLength > 0.f ? 2 * FMath::RoundToInt(RestLength / (2.f * ChainPitch)) : 0;
-	DerailleurCageAngle = ChainLinkCount > 0 ? SolveCageAngle(SwingarmRest(), ChainLinkCount * ChainPitch, 0.f) : 0.f;
+	Chain->SetLinkCount(RestLength > 0.f ? 2 * FMath::RoundToInt(RestLength / (2.f * ChainPitch)) : 0);
+	DerailleurCageAngle = Chain->GetLinkCount() > 0 ? SolveCageAngle(SwingarmRest(), Chain->GetLinkCount() * ChainPitch, 0.f) : 0.f;
 	if (RestLength <= 0.f)
 	{
 		UE_LOG(LogRidgeBike, Warning, TEXT("The chain has no path: the derailleur pulley overlaps the cog or the chainring."));
 	}
-
-	for (UInstancedStaticMeshComponent* Part : { ChainOuterPlates.Get(), ChainInnerPlates.Get(), ChainRollers.Get() })
-	{
-		Part->ClearInstances();
-	}
-	TArray<FTransform> Rest;
-	Rest.Init(FTransform::Identity, ChainLinkCount / 2);
-	ChainOuterPlates->AddInstances(Rest, false);
-	ChainInnerPlates->AddInstances(Rest, false);
-	Rest.Init(FTransform::Identity, ChainLinkCount);
-	ChainRollers->AddInstances(Rest, false);
-
 	ChainOuterPlates->SetMaterial(0, MetalMaterial);
 	ChainInnerPlates->SetMaterial(0, DarkMaterial);
 	ChainRollers->SetMaterial(0, DarkMaterial);
@@ -925,17 +928,17 @@ void ARidgeBikeAssembly::BuildChain()
 
 void ARidgeBikeAssembly::UpdateChain(float Crank)
 {
-	if (ChainLinkCount < 4)
+	const int32 Links = Chain->GetLinkCount();
+	if (Links < 4)
 	{
 		return;
 	}
 	// Swing the cage until the path is the chain's length again (the rear end moving changes the distance from the
 	// chainring to the cog), then lay the links along it.
 	const FTransform SwingarmToFrame = Swingarm->GetRelativeTransform();
-	DerailleurCageAngle = SolveCageAngle(SwingarmToFrame, ChainLinkCount * ChainPitch, DerailleurCageAngle);
-	DerailleurCage->SetRelativeRotation(FRotator(FMath::RadiansToDegrees(DerailleurCageAngle), 0.f, 0.f));
+	DerailleurCageAngle = SolveCageAngle(SwingarmToFrame, Links * ChainPitch, DerailleurCageAngle);
 
-	FChainPath Path = ChainCircles(SwingarmToFrame, DerailleurBody->GetRelativeLocation() + DerailleurCage->GetRelativeLocation(),
+	FChainPath Path = ChainCircles(SwingarmToFrame, Derailleur->GetRelativeLocation() + DerailleurCage->GetRelativeLocation(),
 		LowerPulley->GetRelativeLocation(), Scaled(RearAxleLocation) - Scaled(LowerLinkRearPivot), DerailleurCageAngle,
 		GetChainringRadius(), GetPulleyRadius(), GetRearCogRadius());
 	if (!SolveChainPath(Path))
@@ -944,46 +947,20 @@ void ARidgeBikeAssembly::UpdateChain(float Crank)
 	}
 	ChainPathLength = Path.Length;
 
-	// Each crank turn pulls one chainring's worth of links round. The pulleys turn with the chain: the lower one like
-	// the wheels, the upper one the other way.
+	// Each crank turn pulls one chainring's worth of links round, and the jockey wheels turn with the chain.
 	const float Travel = Crank / 360.f * Crankset->ChainringTeeth * ChainPitch;
-	const float PulleyTurn = Travel / (PulleyTeeth * ChainPitch) * 360.f;
-	LowerPulley->SetRelativeRotation(FRotator(-PulleyTurn, 0.f, 0.f));
-	UpperPulley->SetRelativeRotation(FRotator(PulleyTurn, 0.f, 0.f));
+	Derailleur->SetCageAndChain(DerailleurCageAngle, Travel);
 
-	const float Spacing = Path.Length / ChainLinkCount;
+	const float Spacing = Path.Length / Links;
 	const float RingY = ChainringPlaneY();
 	const float CogY = CogPlaneY();
-	ChainPins.SetNum(ChainLinkCount);
-	for (int32 Link = 0; Link < ChainLinkCount; ++Link)
+	TArray<FVector> Pins;
+	Pins.SetNum(Links);
+	for (int32 Link = 0; Link < Links; ++Link)
 	{
-		ChainPins[Link] = ChainPoint(Path, Travel + Link * Spacing, RingY, CogY);
+		Pins[Link] = ChainPoint(Path, Travel + Link * Spacing, RingY, CogY);
 	}
-
-	// Each link spans two pins; outer and inner links alternate, with a roller on every pin.
-	const FBox CubeBounds = ChainOuterPlates->GetStaticMesh() ? ChainOuterPlates->GetStaticMesh()->GetBoundingBox() : FBox(FVector(-50.f), FVector(50.f));
-	const FBox CylinderBounds = ChainRollers->GetStaticMesh() ? ChainRollers->GetStaticMesh()->GetBoundingBox() : FBox(FVector(-50.f), FVector(50.f));
-	TArray<FTransform> Outer;
-	TArray<FTransform> Inner;
-	TArray<FTransform> Rollers;
-	Outer.Reserve(ChainLinkCount / 2);
-	Inner.Reserve(ChainLinkCount / 2);
-	Rollers.Reserve(ChainLinkCount);
-	const FQuat RollerTurn = FRotationMatrix::MakeFromZ(FVector(0.f, 1.f, 0.f)).ToQuat();
-	const FVector RollerScale = FVector(RollerDiameter, RollerDiameter, RollerWidth) / CylinderBounds.GetSize();
-	for (int32 Link = 0; Link < ChainLinkCount; ++Link)
-	{
-		const FVector& From = ChainPins[Link];
-		const FVector& To = ChainPins[(Link + 1) % ChainLinkCount];
-		const bool bOuter = Link % 2 == 0;
-		const FQuat Along = FRotationMatrix::MakeFromXY(To - From, FVector(0.f, 1.f, 0.f)).ToQuat();
-		const FVector Scale = (bOuter ? OuterPlateSize : InnerPlateSize) / CubeBounds.GetSize();
-		(bOuter ? Outer : Inner).Add(FTransform(Along, 0.5f * (From + To) - Along.RotateVector(Scale * CubeBounds.GetCenter()), Scale));
-		Rollers.Add(FTransform(RollerTurn, From - RollerTurn.RotateVector(RollerScale * CylinderBounds.GetCenter()), RollerScale));
-	}
-	ChainOuterPlates->BatchUpdateInstancesTransforms(0, Outer, false, true);
-	ChainInnerPlates->BatchUpdateInstancesTransforms(0, Inner, false, true);
-	ChainRollers->BatchUpdateInstancesTransforms(0, Rollers, false, true);
+	Chain->LayLinks(Pins);
 }
 
 void ARidgeBikeAssembly::AimShock()
@@ -1147,14 +1124,21 @@ void ARidgeBikeAssembly::PlacePivots()
 	Crankset->SetRelativeLocation(FVector::ZeroVector);
 	Crankset->PlacePedals(LeftPedal, RightPedal);
 
+	// The cassette on the rear axle, turned like the wheel.
+	Cassette->SetRelativeLocation(Scaled(RearAxleLocation) - Scaled(LowerLinkRearPivot));
+	if (const ARidgeWheel* Wheel = GetRearWheel())
+	{
+		Cassette->SetSpinAngle(Wheel->GetSpinAngle());
+	}
+
 	// The derailleur, in the rear triangle's space at rest. Its body moves the model's pulleys into the chosen cog's plane
 	// and out along the line from the axle to the upper pulley, to leave PulleyGap between the cog and the upper pulley.
 	const FVector ModelUpper = ModelToFrame.TransformPosition(ModelUpperPulley) * FrameScale;
 	const FVector ModelLower = ModelToFrame.TransformPosition(ModelLowerPulley) * FrameScale;
 	const FVector AxleRest = Scaled(RearAxleLocation);
 	const FVector Out = (Flat(ModelUpper) - AxleRest).GetSafeNormal();
-	const FVector Wanted = AxleRest + Out * (GetRearCogRadius() + GetPulleyRadius() + PulleyGap);
-	DerailleurBody->SetRelativeLocation(Wanted - Flat(ModelUpper) + FVector(0.f, CogPlaneY() - ModelUpper.Y, 0.f));
+	const FVector Wanted = AxleRest + Out * (GetRearCogRadius() + GetPulleyRadius() + Derailleur->PulleyGap);
+	Derailleur->SetRelativeLocation(Wanted - Flat(ModelUpper) + FVector(0.f, CogPlaneY() - ModelUpper.Y, 0.f));
 	DerailleurCage->SetRelativeLocation(Flat(ModelUpper) - Scaled(LowerLinkRearPivot));
 	UpperPulley->SetRelativeLocation(FVector::ZeroVector);
 	LowerPulley->SetRelativeLocation(Flat(ModelLower - ModelUpper));
@@ -1239,6 +1223,7 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 	// Each wheel's rim and rotor, in the model's space: the calipers are moved out to the enlarged rotors.
 	FBox RimBounds[2] = { FBox(ForceInit), FBox(ForceInit) };
 	FBox RotorBounds[2] = { FBox(ForceInit), FBox(ForceInit) };
+	FBox CassetteBounds(ForceInit);
 	for (const FAssetData& Asset : Assets)
 	{
 		UStaticMesh* Mesh = Cast<UStaticMesh>(Asset.GetAsset());
@@ -1258,10 +1243,13 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 			Box[Group == EGroup::FrontWheel ? 0 : 1] += Bounds;
 			continue;
 		}
-		// The cassette goes on the rear wheel too.
-		if (Group == EGroup::Hidden || Group == EGroup::Cassette)
+		if (Group == EGroup::Hidden)
 		{
 			continue;
+		}
+		if (Group == EGroup::Cassette)
+		{
+			CassetteBounds += Bounds;
 		}
 		Parts.Add({ Mesh, Mesh->GetName(), MaterialName, Group, Paint, Bounds });
 	}
@@ -1308,7 +1296,7 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 			case EGroup::LeftPedal:  Parent = LeftPedal;     Rest = FTransform(FVector(-CrankLength, 0.f, 0.f)); break;
 			case EGroup::RightPedal: Parent = RightPedal;    Rest = FTransform(FVector(CrankLength, 0.f, 0.f)); break;
 			// The derailleur's pivots where the model has them, unturned: the body's shift then carries its parts under the cog.
-			case EGroup::DerailleurBody: Parent = DerailleurBody; Rest = FTransform(Scaled(LowerLinkRearPivot)); break;
+			case EGroup::DerailleurBody: Parent = Derailleur;     Rest = FTransform(Scaled(LowerLinkRearPivot)); break;
 			case EGroup::DerailleurCage: Parent = DerailleurCage; Rest = FTransform(Scaled(LowerLinkRearPivot) + DerailleurCage->GetRelativeLocation()); break;
 			case EGroup::UpperPulley:    Parent = UpperPulley;    Rest = FTransform(Scaled(LowerLinkRearPivot) + DerailleurCage->GetRelativeLocation()); break;
 			case EGroup::LowerPulley:    Parent = LowerPulley;    Rest = FTransform(Scaled(LowerLinkRearPivot) + DerailleurCage->GetRelativeLocation() + LowerPulley->GetRelativeLocation()); break;
@@ -1340,6 +1328,13 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 			}
 			const bool bFullSize = Info.Group == EGroup::Steering && !Info.Material.StartsWith(TEXT("M_Fox40"));
 			Placement = Adjust * (bFullSize ? ModelToFrame : FrameModel) * Rest.Inverse();
+			if (Info.Group == EGroup::Cassette)
+			{
+				// The cassette keeps its real size, centred on the cassette part at the axle and clear of the spokes.
+				Parent = Cassette;
+				const FVector Centre(-CassetteOutboard, CassetteBounds.GetCenter().Y, CassetteBounds.GetCenter().Z);
+				Placement = FTransform(ModelToFrame.GetRotation(), -ModelToFrame.GetRotation().RotateVector(Centre));
+			}
 		}
 
 		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
@@ -1382,17 +1377,6 @@ void ARidgeBikeAssembly::AttachWheelParts(ARidgeWheel* Wheel)
 		}
 	}
 	WheelParts.Reset();
-	if (!bFront)
-	{
-		for (UStaticMeshComponent* Part : CassetteParts)
-		{
-			if (IsValid(Part))
-			{
-				Part->DestroyComponent();
-			}
-		}
-		CassetteParts.Reset();
-	}
 	if (!TyreMaterial)
 	{
 		MakePaints();
@@ -1404,10 +1388,8 @@ void ARidgeBikeAssembly::AttachWheelParts(ARidgeWheel* Wheel)
 
 	// This wheel's parts, and its size from its rim and tyre (not the brake rotor).
 	TArray<TPair<UStaticMesh*, bool>> Meshes;
-	TArray<UStaticMesh*> Cassette;
 	FBox Rim(ForceInit);
 	FBox Rotor(ForceInit);
-	FBox CassetteBox(ForceInit);
 	for (const FAssetData& Asset : Assets)
 	{
 		UStaticMesh* Mesh = Cast<UStaticMesh>(Asset.GetAsset());
@@ -1419,12 +1401,6 @@ void ARidgeBikeAssembly::AttachWheelParts(ARidgeWheel* Wheel)
 		const FString MaterialName = Material ? Material->GetName() : FString();
 		EPaint Paint;
 		const EGroup Group = GroupFor(Mesh->GetName(), MaterialName, ModelToFrame.TransformPosition(Mesh->GetBoundingBox().GetCenter()), Paint);
-		if (!bFront && Group == EGroup::Cassette)
-		{
-			Cassette.Add(Mesh);
-			CassetteBox += Mesh->GetBoundingBox();
-			continue;
-		}
 		if (Group != (bFront ? EGroup::FrontWheel : EGroup::RearWheel))
 		{
 			continue;
@@ -1465,27 +1441,6 @@ void ARidgeBikeAssembly::AttachWheelParts(ARidgeWheel* Wheel)
 		}
 		Part->RegisterComponent();
 		WheelParts.Add(Part);
-	}
-
-	// The cassette keeps its real size and turns with the wheel, centred on the axle and clear of the spokes.
-	if (CassetteBox.IsValid)
-	{
-		const FVector CassetteCentre(Rim.GetCenter().X - CassetteOutboard, CassetteBox.GetCenter().Y, CassetteBox.GetCenter().Z);
-		for (UStaticMesh* Mesh : Cassette)
-		{
-			UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
-			Part->CreationMethod = EComponentCreationMethod::UserConstructionScript;
-			Part->SetStaticMesh(Mesh);
-			Part->SetupAttachment(Wheel->GetSpin());
-			Part->SetRelativeTransform(FTransform(QuarterTurn, -QuarterTurn.RotateVector(CassetteCentre)));
-			MakeVisualOnly(Part);
-			for (int32 Slot = 0; Slot < Mesh->GetStaticMaterials().Num(); ++Slot)
-			{
-				Part->SetMaterial(Slot, MetalMaterial.Get());
-			}
-			Part->RegisterComponent();
-			CassetteParts.Add(Part);
-		}
 	}
 }
 
