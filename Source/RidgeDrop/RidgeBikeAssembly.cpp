@@ -458,10 +458,15 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	ShockLowerEye = MakePoint(this, TEXT("ShockLowerEye"), ShockAxis);
 	SpringBase = MakePoint(this, TEXT("SpringBase"), ShockAxis);
 
-	// The cranks turn about the bottom bracket; each pedal turns on its own axle at the end of its arm.
-	CrankSpindle = MakePoint(this, TEXT("CrankSpindle"), BottomBracket);
-	LeftPedalAxle = MakePoint(this, TEXT("LeftPedalAxle"), CrankSpindle);
-	RightPedalAxle = MakePoint(this, TEXT("RightPedalAxle"), CrankSpindle);
+	// Bolted-on parts: the bottom bracket in the frame's shell, the crankset turning in it, a pedal on each arm.
+	BottomBracketPart = CreateDefaultSubobject<URidgeBottomBracket>(TEXT("BottomBracketPart"));
+	BottomBracketPart->SetupAttachment(BottomBracket);
+	Crankset = CreateDefaultSubobject<URidgeCrankset>(TEXT("Crankset"));
+	Crankset->SetupAttachment(BottomBracketPart);
+	LeftPedal = CreateDefaultSubobject<URidgePedal>(TEXT("LeftPedal"));
+	LeftPedal->SetupAttachment(Crankset);
+	RightPedal = CreateDefaultSubobject<URidgePedal>(TEXT("RightPedal"));
+	RightPedal->SetupAttachment(Crankset);
 
 	// The rear derailleur rides on the rear triangle; its cage swings about the upper pulley.
 	DerailleurBody = MakePoint(this, TEXT("DerailleurBody"), Swingarm);
@@ -739,12 +744,9 @@ void ARidgeBikeAssembly::UpdatePose()
 
 void ARidgeBikeAssembly::ApplyPose(float Steer, float Compression, float Rear, float Crank)
 {
-	// Pedalling forward sends the top of the chainring forward, like the wheel rolling forward: a negative pitch. The
-	// pedals turn back by the same amount on their own axles, so they stay level whatever the cranks do.
+	// The crankset turns itself and keeps its pedals level.
 	CurrentCrankAngle = Crank;
-	CrankSpindle->SetRelativeRotation(FRotator(-Crank, 0.f, 0.f));
-	LeftPedalAxle->SetRelativeRotation(FRotator(Crank, 0.f, 0.f));
-	RightPedalAxle->SetRelativeRotation(FRotator(Crank, 0.f, 0.f));
+	Crankset->SetCrankAngle(Crank);
 
 	// Turning is a spin about the steering axis, which is HeadAxis's Z.
 	SteeringPivot->SetRelativeRotation(FRotator(0.f, FMath::Clamp(Steer, -60.f, 60.f), 0.f));
@@ -766,7 +768,34 @@ void ARidgeBikeAssembly::ApplyPose(float Steer, float Compression, float Rear, f
 
 float ARidgeBikeAssembly::GetChainringRadius() const
 {
-	return PitchRadius(ChainringTeeth);
+	return Crankset->GetChainringRadius();
+}
+
+float ARidgeBikeAssembly::GetGearRatio() const
+{
+	return static_cast<float>(Crankset->ChainringTeeth) / FMath::Max(RearCogTeeth, 1);
+}
+
+USceneComponent* ARidgeBikeAssembly::GetCrankSpindle() const
+{
+	return Crankset;
+}
+
+USceneComponent* ARidgeBikeAssembly::GetLeftPedalAxle() const
+{
+	return LeftPedal;
+}
+
+USceneComponent* ARidgeBikeAssembly::GetRightPedalAxle() const
+{
+	return RightPedal;
+}
+
+TArray<URidgePart*> ARidgeBikeAssembly::GetParts() const
+{
+	TArray<URidgePart*> Parts;
+	GetComponents<URidgePart>(Parts);
+	return Parts;
 }
 
 float ARidgeBikeAssembly::GetRearCogRadius() const
@@ -917,7 +946,7 @@ void ARidgeBikeAssembly::UpdateChain(float Crank)
 
 	// Each crank turn pulls one chainring's worth of links round. The pulleys turn with the chain: the lower one like
 	// the wheels, the upper one the other way.
-	const float Travel = Crank / 360.f * ChainringTeeth * ChainPitch;
+	const float Travel = Crank / 360.f * Crankset->ChainringTeeth * ChainPitch;
 	const float PulleyTurn = Travel / (PulleyTeeth * ChainPitch) * 360.f;
 	LowerPulley->SetRelativeRotation(FRotator(-PulleyTurn, 0.f, 0.f));
 	UpperPulley->SetRelativeRotation(FRotator(PulleyTurn, 0.f, 0.f));
@@ -1114,9 +1143,9 @@ void ARidgeBikeAssembly::PlacePivots()
 	ShockMountFrame->SetRelativeLocation(Scaled(ShockFrameMountLocation));
 
 	// With the cranks at 0 the right arm points straight forward and the left straight back.
-	CrankSpindle->SetRelativeLocation(FVector::ZeroVector);
-	RightPedalAxle->SetRelativeLocation(FVector(CrankLength, 0.f, 0.f));
-	LeftPedalAxle->SetRelativeLocation(FVector(-CrankLength, 0.f, 0.f));
+	BottomBracketPart->SetRelativeLocation(FVector::ZeroVector);
+	Crankset->SetRelativeLocation(FVector::ZeroVector);
+	Crankset->PlacePedals(LeftPedal, RightPedal);
 
 	// The derailleur, in the rear triangle's space at rest. Its body moves the model's pulleys into the chosen cog's plane
 	// and out along the line from the axle to the upper pulley, to leave PulleyGap between the cog and the upper pulley.
@@ -1251,6 +1280,7 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 	const FTransform CockpitRest(AxisRest.GetRotation(), FVector(Reach, 0.f, Stack));
 	const float ShockRestLength = FVector::Dist(Scaled(LowerLinkShockMount), Scaled(ShockFrameMountLocation));
 	const FTransform ShockRest(FRotator(FMath::RadiansToDegrees(SideAngle(Scaled(LowerLinkShockMount) - Scaled(ShockFrameMountLocation))), 0.f, 0.f), Scaled(ShockFrameMountLocation));
+	const float CrankLength = Crankset->CrankLength;
 	const float CrankScale = CrankLength / (ModelCrankLength * FrameScale);
 
 	for (const FPart& Info : Parts)
@@ -1274,9 +1304,9 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 			case EGroup::ForkSlider: Parent = ForkSlider;    Rest = FTransform(FVector(ForkOffset * FrameScale, 0.f, 0.f)) * AxisRest; break;
 			case EGroup::ShockBody:  Parent = ShockAxis;     Rest = ShockRest; break;
 			case EGroup::ShockLower: Parent = ShockLowerEye; Rest = FTransform(FVector(ShockRestLength, 0.f, 0.f)) * ShockRest; break;
-			case EGroup::Crank:      Parent = CrankSpindle;  break;
-			case EGroup::LeftPedal:  Parent = LeftPedalAxle;  Rest = FTransform(FVector(-CrankLength, 0.f, 0.f)); break;
-			case EGroup::RightPedal: Parent = RightPedalAxle; Rest = FTransform(FVector(CrankLength, 0.f, 0.f)); break;
+			case EGroup::Crank:      Parent = Crankset;      break;
+			case EGroup::LeftPedal:  Parent = LeftPedal;     Rest = FTransform(FVector(-CrankLength, 0.f, 0.f)); break;
+			case EGroup::RightPedal: Parent = RightPedal;    Rest = FTransform(FVector(CrankLength, 0.f, 0.f)); break;
 			// The derailleur's pivots where the model has them, unturned: the body's shift then carries its parts under the cog.
 			case EGroup::DerailleurBody: Parent = DerailleurBody; Rest = FTransform(Scaled(LowerLinkRearPivot)); break;
 			case EGroup::DerailleurCage: Parent = DerailleurCage; Rest = FTransform(Scaled(LowerLinkRearPivot) + DerailleurCage->GetRelativeLocation()); break;

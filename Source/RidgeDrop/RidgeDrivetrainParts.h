@@ -1,0 +1,90 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "RidgePart.h"
+#include "RidgeDrivetrainParts.generated.h"
+
+/**
+ * The bottom bracket: the bearings in the frame's shell that the crankset's spindle turns in. Bolted into the frame at
+ * the bottom bracket; the crankset hangs off it.
+ */
+UCLASS(ClassGroup = (Ridge), meta = (BlueprintSpawnableComponent))
+class RIDGEDROP_API URidgeBottomBracket : public URidgePart
+{
+	GENERATED_BODY()
+
+public:
+	URidgeBottomBracket();
+
+	/** Width of the frame's bottom bracket shell it fits (cm). DH frames use 8.3. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bottom Bracket", meta = (ClampMin = "6", ClampMax = "10"))
+	float ShellWidth = 8.3f;
+
+	/** Diameter of the crank spindle it takes (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bottom Bracket", meta = (ClampMin = "2", ClampMax = "3.5"))
+	float SpindleDiameter = 2.9f;
+};
+
+/**
+ * One pedal, on its own axle at the end of a crank arm. It turns freely on that axle, so it stays level whichever way
+ * the crank points.
+ */
+UCLASS(ClassGroup = (Ridge), meta = (BlueprintSpawnableComponent))
+class RIDGEDROP_API URidgePedal : public URidgePart
+{
+	GENERATED_BODY()
+
+public:
+	URidgePedal();
+
+	/** Flat platform size (cm): front to back, and across. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pedal", meta = (ClampMin = "5", ClampMax = "15"))
+	float PlatformLength = 10.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pedal", meta = (ClampMin = "5", ClampMax = "15"))
+	float PlatformWidth = 10.5f;
+
+	/** True for the left pedal (it has a left-hand thread in a real crank). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pedal")
+	bool bLeft = false;
+};
+
+/**
+ * The crankset: spindle, both crank arms and the chainring, turning together about the bottom bracket. Each pedal
+ * bolts on at the end of its arm. Its own rotation is the crank angle.
+ */
+UCLASS(ClassGroup = (Ridge), meta = (BlueprintSpawnableComponent))
+class RIDGEDROP_API URidgeCrankset : public URidgePart
+{
+	GENERATED_BODY()
+
+public:
+	URidgeCrankset();
+
+	/** Crank length (cm), bottom bracket to pedal axle. A DH bike runs 16.5. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Crankset", meta = (ClampMin = "15", ClampMax = "19"))
+	float CrankLength = 16.5f;
+
+	/** Teeth on the chainring. A DH bike runs one ring, usually 32 to 36 teeth; the reference model's ring is a 32. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Crankset", meta = (ClampMin = "28", ClampMax = "40"))
+	int32 ChainringTeeth = 32;
+
+	/**
+	 * Turns the cranks to an angle in degrees from the right arm pointing straight forward; positive pedals forward.
+	 * The pedals on it turn back by the same amount, so they stay level.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Crankset")
+	void SetCrankAngle(float Degrees);
+
+	UFUNCTION(BlueprintPure, Category = "Crankset")
+	float GetCrankAngle() const { return CrankAngle; }
+
+	/** Puts each pedal at the end of its arm (the right arm points forward at 0). */
+	void PlacePedals(URidgePedal* Left, URidgePedal* Right);
+
+	/** Pitch circle radius of the chainring (cm): where the chain's pins sit on it. */
+	float GetChainringRadius() const;
+
+private:
+	float CrankAngle = 0.f;
+};

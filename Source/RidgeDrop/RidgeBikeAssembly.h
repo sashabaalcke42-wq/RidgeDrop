@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "RidgeDrivetrainParts.h"
 #include "RidgeWheel.h"
 #include "RidgeBikeAssembly.generated.h"
 
@@ -36,8 +37,9 @@ enum class ERidgeShockType : uint8
  *   LowerLink, UpperLink    the two short links; the rear triangle (Swingarm) hangs between them (RearCompression)
  *   ShockAxis/ShockLowerEye the shock body aims at the lower link; its lower eye slides and the spring squashes
  *                           (coil), or the air can slides up over the gold damper body (air)
- *   CrankSpindle            turns the crank arms and chainring about the bottom bracket (CrankAngle)
- *   Left/RightPedalAxle     at the end of each crank arm, turned back the other way so the pedals stay level
+ * Bolted-on parts are their own components (URidgePart), so each can later be swapped:
+ *   BottomBracketPart       the bottom bracket in the frame's shell; the Crankset part turns in it (CrankAngle)
+ *   Left/RightPedal         on the end of each crank arm, turned back the other way so the pedals stay level
  *   DerailleurBody/Cage     the rear derailleur under the chosen cog; its cage swings about the upper pulley to keep
  *                           the chain taut as the rear end moves, and both pulleys spin with the chain
  * The chain is our own: whole links on a path around the chainring, the cog and the two pulleys, moving as the cranks turn.
@@ -106,15 +108,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "14", ClampMax = "23"))
 	float RearRotorDiameter = 20.f;
 
-	/** Crank length (cm). The model's arms are 18.4 cm; a DH bike runs 16.5, so the arms are shortened to this. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "15", ClampMax = "19"))
-	float CrankLength = 16.5f;
-
-	// --- Drivetrain (Bike step B6). ---
-
-	/** Teeth on the chainring. A DH bike runs one ring, usually 32 to 36 teeth; the model's ring is a 32. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Drivetrain", meta = (ClampMin = "28", ClampMax = "40"))
-	int32 ChainringTeeth = 32;
+	// --- Drivetrain (Bike step B6). Crank length and chainring teeth are the crankset part's own settings. ---
 
 	/**
 	 * Teeth on the rear cog the chain is on: the gear. A DH cassette runs 7 cogs from 11 (smallest, outside) to 25 teeth.
@@ -125,7 +119,7 @@ public:
 
 	/** Rear wheel turns per crank turn: chainring teeth over cog teeth. */
 	UFUNCTION(BlueprintPure, Category = "Drivetrain")
-	float GetGearRatio() const { return static_cast<float>(ChainringTeeth) / FMath::Max(RearCogTeeth, 1); }
+	float GetGearRatio() const;
 
 	/** Links in the chain: a whole, even number, fitted to the chain's path with the suspension fully extended. */
 	int32 GetChainLinkCount() const { return ChainLinkCount; }
@@ -253,9 +247,17 @@ public:
 	USceneComponent* GetShockLowerEye() const { return ShockLowerEye; }
 
 	/** The crank spindle (turns about the bottom bracket, with the arms and chainring) and each pedal's own axle on it. */
-	USceneComponent* GetCrankSpindle() const { return CrankSpindle; }
-	USceneComponent* GetLeftPedalAxle() const { return LeftPedalAxle; }
-	USceneComponent* GetRightPedalAxle() const { return RightPedalAxle; }
+	USceneComponent* GetCrankSpindle() const;
+	USceneComponent* GetLeftPedalAxle() const;
+	USceneComponent* GetRightPedalAxle() const;
+
+	/** The bolted-on parts (modular parts step 1). */
+	URidgeBottomBracket* GetBottomBracketPart() const { return BottomBracketPart; }
+	URidgeCrankset* GetCrankset() const { return Crankset; }
+	URidgePedal* GetPedal(bool bLeft) const { return bLeft ? LeftPedal : RightPedal; }
+
+	/** Every bolted-on part on the bike. */
+	TArray<URidgePart*> GetParts() const;
 
 	/**
 	 * The rear derailleur on the rear triangle: its moving body (shifted under the chosen cog), the cage that swings about
@@ -376,9 +378,10 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockAxis;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockLowerEye;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> SpringBase;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> CrankSpindle;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> LeftPedalAxle;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> RightPedalAxle;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeBottomBracket> BottomBracketPart;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeCrankset> Crankset;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgePedal> LeftPedal;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgePedal> RightPedal;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> DerailleurBody;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> DerailleurCage;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> UpperPulley;

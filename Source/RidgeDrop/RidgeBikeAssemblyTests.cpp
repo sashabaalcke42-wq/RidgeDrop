@@ -421,6 +421,54 @@ bool FRidgeAssemblyCranksTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyPartsTest, "RidgeDrop.Assembly.PartsAreTheirOwnPieces",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyPartsTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	// Each bolted-on part is its own piece with its own name, maker and weight, on the mount it bolts to.
+	const TArray<URidgePart*> Parts = Bike->GetParts();
+	float Grams = 0.f;
+	for (const URidgePart* Part : Parts)
+	{
+		AddInfo(FString::Printf(TEXT("%s: %s by %s, %.0f g, on %s"), *Part->GetName(), *Part->PartName, *Part->Maker, Part->MassGrams,
+			Part->GetAttachParent() ? *Part->GetAttachParent()->GetName() : TEXT("nothing")));
+		TestFalse(TEXT("Every part has a name"), Part->PartName.IsEmpty());
+		TestFalse(TEXT("Every part has a maker"), Part->Maker.IsEmpty());
+		TestTrue(TEXT("Every part has a weight"), Part->MassGrams > 0.f);
+		Grams += Part->MassGrams;
+	}
+	AddInfo(FString::Printf(TEXT("%d parts, %.0f g"), Parts.Num(), Grams));
+	TestTrue(TEXT("Bottom bracket, crankset and both pedals are parts"), Parts.Num() >= 4);
+	TestTrue(TEXT("The crankset turns in the bottom bracket"), Bike->GetCrankset()->GetAttachParent() == Bike->GetBottomBracketPart());
+	TestTrue(TEXT("The pedals bolt to the crankset"), Bike->GetPedal(true)->GetAttachParent() == Bike->GetCrankset() && Bike->GetPedal(false)->GetAttachParent() == Bike->GetCrankset());
+	TestTrue(TEXT("The left pedal knows it is the left"), Bike->GetPedal(true)->bLeft && !Bike->GetPedal(false)->bLeft);
+	TestTrue(TEXT("Part types"), Bike->GetBottomBracketPart()->GetPartType() == ERidgePartType::BottomBracket
+		&& Bike->GetCrankset()->GetPartType() == ERidgePartType::Crankset && Bike->GetPedal(true)->GetPartType() == ERidgePartType::Pedal);
+
+	// Swapping in longer cranks: the pedals and the model's pedal axles move out to match.
+	Bike->GetCrankset()->CrankLength = 17.5f;
+	Bike->RerunConstructionScripts();
+	const FVector Right = Bike->GetPedal(false)->GetComponentLocation() - Bike->GetActorLocation();
+	AddInfo(FString::Printf(TEXT("175 mm cranks: right pedal %.2f cm in front of the bottom bracket"), Right.X));
+	TestTrue(TEXT("Longer cranks put the pedals further out"), FMath::IsNearlyEqual(Right.X, 17.5f, 0.01f));
+	for (const UStaticMeshComponent* Part : Bike->GetReferenceParts())
+	{
+		if (Part->GetStaticMesh()->GetName() == TEXT("Circle_001"))
+		{
+			const FVector Offset = Part->Bounds.Origin - Bike->GetActorLocation();
+			TestTrue(TEXT("The model's pedal axle moves out too"), FMath::IsNearlyEqual(FVector(Offset.X, 0.f, Offset.Z).Size(), 17.5f, 0.4f));
+		}
+	}
+	return true;
+}
+
 namespace RidgeBikeAssemblyTest
 {
 	/** Distance in the side plane (ignoring Y, across the bike). */
