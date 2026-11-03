@@ -58,6 +58,8 @@ namespace RidgeBikeAssembly
 	constexpr float AirReservoirDiameter = 3.4f;
 	constexpr float AirReservoirLength = 6.5f;
 	constexpr float AirReservoirOffset = 5.3f;
+	// Which way (along the shock's Z) the towers and reservoir stand off the body: -1 faces them away from the seat tube.
+	constexpr float AirReservoirSide = -1.f;
 	constexpr float AirCanDiameter = 6.2f;
 	constexpr float AirLipDiameter = 5.0f;
 	constexpr float AirLipLength = 0.7f;
@@ -457,13 +459,14 @@ void ARidgeBikeAssembly::BuildAirShock()
 	// Two towers rise from the head in the eyelets' plane, side by side so they read as a figure-8, each capped by an
 	// equal knob facing away from the body (blue over the eyelet, red next to it). The piggyback reservoir runs from
 	// the red tower back along the body, far enough out that the can slides past it.
-	const float TowerTop = AirReservoirOffset + 0.6f;
+	const float TowerTop = AirReservoirSide * (AirReservoirOffset + 0.6f);
+	const float KnobTop = TowerTop + AirReservoirSide * AirKnobThickness;
 	PlaceTubeBetween(AirBlueTower, FVector(AirBlueTowerX, 0.f, 0.f), FVector(AirBlueTowerX, 0.f, TowerTop), AirTowerDiameter);
 	PlaceTubeBetween(AirRedTower, FVector(AirRedTowerX, 0.f, 0.f), FVector(AirRedTowerX, 0.f, TowerTop), AirTowerDiameter);
-	PlaceTubeBetween(AirBlueKnob, FVector(AirBlueTowerX, 0.f, TowerTop), FVector(AirBlueTowerX, 0.f, TowerTop + AirKnobThickness), AirKnobDiameter);
-	PlaceTubeBetween(AirRedKnob, FVector(AirRedTowerX, 0.f, TowerTop), FVector(AirRedTowerX, 0.f, TowerTop + AirKnobThickness), AirKnobDiameter);
-	PlaceTubeBetween(AirBlueKnobBolt, FVector(AirBlueTowerX, 0.f, TowerTop + AirKnobThickness), FVector(AirBlueTowerX, 0.f, TowerTop + AirKnobThickness + 0.25f), 0.9f);
-	PlaceTube(AirReservoir, AirRedTowerX, AirRedTowerX + AirReservoirLength, AirReservoirDiameter, FVector(0.f, 0.f, AirReservoirOffset));
+	PlaceTubeBetween(AirBlueKnob, FVector(AirBlueTowerX, 0.f, TowerTop), FVector(AirBlueTowerX, 0.f, KnobTop), AirKnobDiameter);
+	PlaceTubeBetween(AirRedKnob, FVector(AirRedTowerX, 0.f, TowerTop), FVector(AirRedTowerX, 0.f, KnobTop), AirKnobDiameter);
+	PlaceTubeBetween(AirBlueKnobBolt, FVector(AirBlueTowerX, 0.f, KnobTop), FVector(AirBlueTowerX, 0.f, KnobTop + AirReservoirSide * 0.25f), 0.9f);
+	PlaceTube(AirReservoir, AirRedTowerX, AirRedTowerX + AirReservoirLength, AirReservoirDiameter, FVector(0.f, 0.f, AirReservoirSide * AirReservoirOffset));
 
 	// On the lower eye (X runs on past it, so the can sits at negative X, back towards the top eye): eyelet with its
 	// bushing and flat tab, the neck, the narrower lower section, the main can and its stepped seal rings, and the air
