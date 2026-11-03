@@ -2,13 +2,17 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/ChildActorComponent.h"
+#include "Components/InputComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "KismetProceduralMeshLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 #include "StaticMeshResources.h"
+#include "UObject/ConstructorHelpers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogRidgeBike, Log, All);
 
@@ -20,6 +24,29 @@ namespace RidgeBikeAssembly
 	const FLinearColor SpringColour(1.f, 0.85f, 0.f);
 	const FLinearColor TyreColour(0.015f, 0.015f, 0.015f);
 	const FLinearColor MetalColour(0.6f, 0.6f, 0.62f);
+	const FLinearColor StanchionGoldColour(0.8f, 0.55f, 0.18f);
+
+	// Our air shock (cm along the shock, from its top eye). A trunnion-free 250 x 75 style shock: eyelets, a damper head
+	// with a piggyback reservoir, a silver air can, and a gold-coated stanchion that slides up into the can.
+	constexpr float AirEyeDiameter = 2.6f;
+	constexpr float AirEyeWidth = 2.2f;
+	constexpr float AirHeadStart = 0.8f;
+	constexpr float AirHeadEnd = 5.2f;
+	constexpr float AirHeadDiameter = 4.4f;
+	constexpr float AirCanStart = 4.6f;
+	constexpr float AirCanDiameter = 5.0f;
+	constexpr float AirSealLength = 0.6f;
+	constexpr float AirSealDiameter = 5.4f;
+	constexpr float AirStanchionDiameter = 3.4f;
+	constexpr float AirCapLength = 3.4f;
+	constexpr float AirCapDiameter = 4.0f;
+	// Stanchion left showing between the seal and the lower cap at full travel, and how far it stays inside the can at rest.
+	constexpr float AirBottomOutGap = 0.5f;
+	constexpr float AirStanchionOverlap = 1.5f;
+	constexpr float AirReservoirDiameter = 3.2f;
+	constexpr float AirReservoirLength = 7.5f;
+	constexpr float AirReservoirOffset = 4.4f;
+	constexpr float AirBridgeDiameter = 2.0f;
 
 	// The reference model is in metres with +Y forward; imported, it is in cm with the bike facing -Y and its bottom
 	// bracket at (0, 18.47, -19.47). A quarter turn and a shift put it in frame space (bottom bracket at the origin).
@@ -153,6 +180,42 @@ namespace RidgeBikeAssembly
 		Part->SetGenerateOverlapEvents(false);
 		Part->SetCanEverAffectNavigation(false);
 	}
+
+	/**
+	 * Stretches a cylinder part into a tube of the given diameter between two points on its parent's X axis, shifted
+	 * sideways by Offset. Measured from the mesh's own bounds, so it works whatever size or pivot the cylinder has.
+	 */
+	void PlaceTube(UStaticMeshComponent* Part, float StartX, float EndX, float Diameter, const FVector& Offset = FVector::ZeroVector)
+	{
+		const UStaticMesh* Mesh = Part ? Part->GetStaticMesh() : nullptr;
+		if (!Mesh)
+		{
+			return;
+		}
+		const FBox Bounds = Mesh->GetBoundingBox();
+		const FVector Size = Bounds.GetSize();
+		const FVector Scale(Diameter / Size.X, Diameter / Size.Y, FMath::Max(EndX - StartX, 0.01f) / Size.Z);
+		// A pitch of -90 lays the cylinder's Z (its length) along X.
+		const FRotator AlongX(-90.f, 0.f, 0.f);
+		const FVector Centre = FVector(0.5f * (StartX + EndX), 0.f, 0.f) + Offset;
+		Part->SetRelativeTransform(FTransform(AlongX, Centre - AlongX.RotateVector(Scale * Bounds.GetCenter()), Scale));
+	}
+
+	/** An eyelet: a short cylinder across the bike (along Y) at a point on its parent's X axis. */
+	void PlaceEyelet(UStaticMeshComponent* Part, float X)
+	{
+		const UStaticMesh* Mesh = Part ? Part->GetStaticMesh() : nullptr;
+		if (!Mesh)
+		{
+			return;
+		}
+		const FBox Bounds = Mesh->GetBoundingBox();
+		const FVector Size = Bounds.GetSize();
+		const FVector Scale(AirEyeDiameter / Size.X, AirEyeDiameter / Size.Y, AirEyeWidth / Size.Z);
+		// A roll of 90 lays the cylinder's Z across the bike.
+		const FRotator Across(0.f, 0.f, 90.f);
+		Part->SetRelativeTransform(FTransform(Across, FVector(X, 0.f, 0.f) - Across.RotateVector(Scale * Bounds.GetCenter()), Scale));
+	}
 }
 
 using namespace RidgeBikeAssembly;
@@ -194,6 +257,27 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	ShockAxis = MakePoint(this, TEXT("ShockAxis"), BottomBracket);
 	ShockLowerEye = MakePoint(this, TEXT("ShockLowerEye"), ShockAxis);
 	SpringBase = MakePoint(this, TEXT("SpringBase"), ShockAxis);
+
+	// Our air shock, made of the engine's cylinder: the can end rides on the shock body, the stanchion end on the lower
+	// eye, so the stanchion slides into the can as the eyes close up. Sized and placed in BuildAirShock.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	auto MakeShockPart = [this](const TCHAR* Name, USceneComponent* Parent)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Part->SetupAttachment(Parent);
+		Part->SetStaticMesh(Cylinder.Object);
+		MakeVisualOnly(Part);
+		return Part;
+	};
+	AirTopEye = MakeShockPart(TEXT("AirTopEye"), ShockAxis);
+	AirHead = MakeShockPart(TEXT("AirHead"), ShockAxis);
+	AirCan = MakeShockPart(TEXT("AirCan"), ShockAxis);
+	AirCanSeal = MakeShockPart(TEXT("AirCanSeal"), ShockAxis);
+	AirReservoir = MakeShockPart(TEXT("AirReservoir"), ShockAxis);
+	AirReservoirBridge = MakeShockPart(TEXT("AirReservoirBridge"), ShockAxis);
+	AirStanchion = MakeShockPart(TEXT("AirStanchion"), ShockLowerEye);
+	AirLowerCap = MakeShockPart(TEXT("AirLowerCap"), ShockLowerEye);
+	AirLowerEye = MakeShockPart(TEXT("AirLowerEye"), ShockLowerEye);
 }
 
 void ARidgeBikeAssembly::OnConstruction(const FTransform& Transform)
@@ -205,6 +289,8 @@ void ARidgeBikeAssembly::OnConstruction(const FTransform& Transform)
 	FindLinkageRange();
 	MakePaints();
 	BuildReferenceParts();
+	BuildAirShock();
+	ShowShockType();
 	UpdatePose();
 }
 
@@ -219,6 +305,8 @@ void ARidgeBikeAssembly::BeginPlay()
 	FindLinkageRange();
 	MakePaints();
 	BuildReferenceParts();
+	BuildAirShock();
+	ShowShockType();
 	UpdatePose();
 
 	if (!HasReferenceModel() && GEngine)
@@ -226,6 +314,127 @@ void ARidgeBikeAssembly::BeginPlay()
 		GEngine->AddOnScreenDebugMessage(-1, 60.f, FColor::Red,
 			FString::Printf(TEXT("Bike model not found in %s. Close Unreal and run Scripts/import_v10_reference.py (see Reference/V10_model)."), *ReferenceMeshFolder));
 	}
+
+	// T swaps coil and air while playing.
+	if (APlayerController* Player = GetWorld()->GetFirstPlayerController())
+	{
+		EnableInput(Player);
+		if (InputComponent)
+		{
+			InputComponent->BindKey(EKeys::T, IE_Pressed, this, &ARidgeBikeAssembly::ToggleShockType);
+		}
+	}
+}
+
+void ARidgeBikeAssembly::SetShockType(ERidgeShockType NewType)
+{
+	ShockType = NewType;
+	ShowShockType();
+}
+
+void ARidgeBikeAssembly::ToggleShockType()
+{
+	SetShockType(ShockType == ERidgeShockType::Coil ? ERidgeShockType::Air : ERidgeShockType::Coil);
+}
+
+void ARidgeBikeAssembly::ShowShockType()
+{
+	const bool bAir = ShockType == ERidgeShockType::Air;
+	for (UStaticMeshComponent* Part : GetCoilShockParts())
+	{
+		Part->SetVisibility(!bAir);
+	}
+	if (IsValid(Spring))
+	{
+		Spring->SetVisibility(!bAir);
+	}
+	for (UStaticMeshComponent* Part : GetAirShockParts())
+	{
+		Part->SetVisibility(bAir);
+	}
+}
+
+TArray<UStaticMeshComponent*> ARidgeBikeAssembly::GetAirShockParts() const
+{
+	TArray<UStaticMeshComponent*> Parts;
+	for (UStaticMeshComponent* Part : { AirTopEye.Get(), AirHead.Get(), AirCan.Get(), AirCanSeal.Get(), AirReservoir.Get(),
+		AirReservoirBridge.Get(), AirStanchion.Get(), AirLowerCap.Get(), AirLowerEye.Get() })
+	{
+		if (IsValid(Part))
+		{
+			Parts.Add(Part);
+		}
+	}
+	return Parts;
+}
+
+TArray<UStaticMeshComponent*> ARidgeBikeAssembly::GetCoilShockParts() const
+{
+	// The model's shock body rides on the shock axis and its lower eye on the sliding eye; nothing else of the model does.
+	TArray<UStaticMeshComponent*> Parts;
+	for (UStaticMeshComponent* Part : ReferenceParts)
+	{
+		if (IsValid(Part) && (Part->GetAttachParent() == ShockAxis || Part->GetAttachParent() == ShockLowerEye))
+		{
+			Parts.Add(Part);
+		}
+	}
+	return Parts;
+}
+
+void ARidgeBikeAssembly::BuildAirShock()
+{
+	// The can has to stop short of the lower cap at full travel, and the stanchion has to reach up inside it at rest.
+	// The shortest the shock gets is with the lower link turned for full travel.
+	const float RestLength = FVector::Dist(Scaled(LowerLinkShockMount), Scaled(ShockFrameMountLocation));
+	const FVector LowerFrame = Scaled(LowerLinkFramePivot);
+	const FVector FullMount = LowerFrame + Turn(Scaled(LowerLinkShockMount) - LowerFrame, LowerLinkFullAngle * LowerLinkDirection);
+	const float ShortLength = FMath::Min(FVector::Dist(FullMount, Scaled(ShockFrameMountLocation)), RestLength);
+
+	const float CanEnd = FMath::Max(ShortLength - AirCapLength - AirBottomOutGap, AirCanStart + 2.f);
+	// Long enough to stay inside the can at rest, short enough to stay hidden in the head at full travel.
+	const float StanchionLength = FMath::Min(RestLength - AirCapLength - CanEnd + AirStanchionOverlap, ShortLength - AirCapLength - AirHeadStart);
+
+	// On the shock body, from the top eye down.
+	PlaceEyelet(AirTopEye, 0.f);
+	PlaceTube(AirHead, AirHeadStart, AirHeadEnd, AirHeadDiameter);
+	PlaceTube(AirCan, AirCanStart, CanEnd, AirCanDiameter);
+	PlaceTube(AirCanSeal, CanEnd - AirSealLength, CanEnd, AirSealDiameter);
+	// The piggyback reservoir sits beside the can on the bike's left (the brake side), joined to the head by a bridge.
+	const FVector ReservoirSide(0.f, -AirReservoirOffset, 0.f);
+	PlaceTube(AirReservoir, AirHeadStart + 0.4f, AirHeadStart + 0.4f + AirReservoirLength, AirReservoirDiameter, ReservoirSide);
+	if (AirReservoirBridge && AirReservoirBridge->GetStaticMesh())
+	{
+		// A short cross tube from the head's middle out to the reservoir.
+		PlaceTube(AirReservoirBridge, 0.f, AirReservoirOffset, AirBridgeDiameter);
+		FTransform Bridge = AirReservoirBridge->GetRelativeTransform();
+		const FQuat Turn90(FVector::UpVector, FMath::DegreesToRadians(-90.f));
+		Bridge = Bridge * FTransform(Turn90);
+		Bridge.AddToTranslation(FVector(0.5f * (AirHeadStart + AirHeadEnd), 0.f, 0.f));
+		AirReservoirBridge->SetRelativeTransform(Bridge);
+	}
+
+	// On the lower eye (X runs on past it, so the stanchion and cap sit at negative X, back towards the top eye).
+	PlaceEyelet(AirLowerEye, 0.f);
+	PlaceTube(AirLowerCap, -AirCapLength, 0.f, AirCapDiameter);
+	PlaceTube(AirStanchion, -AirCapLength - StanchionLength, -AirCapLength, AirStanchionDiameter);
+
+	auto Paint = [](UStaticMeshComponent* Part, UMaterialInterface* Material)
+	{
+		if (Part && Material)
+		{
+			Part->SetMaterial(0, Material);
+		}
+	};
+	Paint(AirTopEye, MetalMaterial);
+	Paint(AirHead, DarkMaterial);
+	Paint(AirCan, MetalMaterial);
+	Paint(AirCanSeal, DarkMaterial);
+	Paint(AirReservoir, DarkMaterial);
+	Paint(AirReservoirBridge, DarkMaterial);
+	Paint(AirStanchion, StanchionGoldMaterial);
+	Paint(AirLowerCap, DarkMaterial);
+	Paint(AirLowerEye, MetalMaterial);
 }
 
 void ARidgeBikeAssembly::Tick(float DeltaSeconds)
@@ -462,6 +671,7 @@ void ARidgeBikeAssembly::MakePaints()
 	MakeColour(SpringMaterial, SpringColour);
 	MakeColour(TyreMaterial, TyreColour);
 	MakeColour(MetalMaterial, MetalColour);
+	MakeColour(StanchionGoldMaterial, StanchionGoldColour);
 }
 
 void ARidgeBikeAssembly::BuildReferenceParts()

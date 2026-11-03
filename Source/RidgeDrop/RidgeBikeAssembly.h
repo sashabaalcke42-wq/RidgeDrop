@@ -10,9 +10,17 @@ class UMaterialInstanceDynamic;
 class UProceduralMeshComponent;
 class UStaticMeshComponent;
 
+/** Rear shock: the reference model's coil shock, or our own air shock. */
+UENUM(BlueprintType)
+enum class ERidgeShockType : uint8
+{
+	Coil,
+	Air
+};
+
 /**
- * The downhill bike as a set of moving parts (Bike steps B3-B4): front triangle, twin-link rear suspension with a coil
- * shock, dual-crown fork, cockpit and two wheels. Purely visual; the riding physics stay in ARidgeBike for now.
+ * The downhill bike as a set of moving parts (Bike steps B3-B5): front triangle, twin-link rear suspension with a coil
+ * or air shock, dual-crown fork, cockpit and two wheels. Purely visual; the riding physics stay in ARidgeBike for now.
  *
  * DH frame, V10-referenced. Every visible part comes from a third-party reference model (Reference/V10_model, imported
  * to the git-ignored /Game/ThirdParty/V10Ref by Scripts/import_v10_reference.py). The Geometry and Linkage settings
@@ -26,6 +34,7 @@ class UStaticMeshComponent;
  *   ForkSlider              slides the fork lowers and front wheel up the fork (ForkCompression)
  *   LowerLink, UpperLink    the two short links; the rear triangle (Swingarm) hangs between them (RearCompression)
  *   ShockAxis/ShockLowerEye the shock body aims at the lower link; its lower eye slides and the spring squashes
+ *                           (coil), or the stanchion slides into the air can (air)
  */
 UCLASS()
 class RIDGEDROP_API ARidgeBikeAssembly : public AActor
@@ -129,6 +138,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
 	FVector ShockFrameMountLocation = FVector(16.38f, 0.f, 22.81f);
 
+	/** Coil (the model's shock with its spring) or Air (our own air shock: an air can on the top eye, a stanchion on the lower eye sliding into it). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shock")
+	ERidgeShockType ShockType = ERidgeShockType::Coil;
+
+	/** Swaps the shock straight away, also in Play (where the Details panel cannot rebuild the bike). */
+	UFUNCTION(BlueprintCallable, Category = "Shock")
+	void SetShockType(ERidgeShockType NewType);
+
+	/** Coil to air or air to coil. In Play the T key does this. */
+	UFUNCTION(BlueprintCallable, Category = "Shock")
+	void ToggleShockType();
+
 	// --- Reference model (third party, git-ignored; replace before the game is shared). ---
 
 	/** Content folder holding the imported reference model (Scripts/import_v10_reference.py). */
@@ -196,6 +217,14 @@ public:
 	void AttachWheelParts(ARidgeWheel* Wheel);
 	UProceduralMeshComponent* GetSpring() const { return Spring; }
 
+	/** Our air shock's parts: on the top eye (head, can, reservoir, eyelet) and on the lower eye (stanchion, cap, eyelet). */
+	UStaticMeshComponent* GetAirCan() const { return AirCan; }
+	UStaticMeshComponent* GetAirStanchion() const { return AirStanchion; }
+	TArray<UStaticMeshComponent*> GetAirShockParts() const;
+
+	/** The reference model's coil shock parts (body and lower eye; the spring is GetSpring). */
+	TArray<UStaticMeshComponent*> GetCoilShockParts() const;
+
 	/** World positions of the spring's two ends (on its seats), and its length between them. */
 	FVector GetSpringTop() const;
 	FVector GetSpringBottom() const;
@@ -224,6 +253,8 @@ private:
 	void BuildSpring(UStaticMesh* SpringMesh, const FTransform& ShockRest);
 	void ApplyPose(float Steer, float Compression, float Rear);
 	void AimShock();
+	void BuildAirShock();
+	void ShowShockType();
 	FLinkageState SolveLinkage(float LowerLinkAngle) const;
 	FLinkageState SolveForTravel(float Travel) const;
 	void FindLinkageRange();
@@ -253,6 +284,17 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockLowerEye;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> SpringBase;
 
+	// Our air shock (B5), built from the engine's cylinder.
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirTopEye;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirHead;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirCan;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirCanSeal;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirReservoir;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirReservoirBridge;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirStanchion;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirLowerCap;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirLowerEye;
+
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UChildActorComponent> FrontWheel;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UChildActorComponent> RearWheel;
 
@@ -271,6 +313,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SpringMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> TyreMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> MetalMaterial;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> StanchionGoldMaterial;
 
 	/** The spring copy along the shock axis: where its top sits, its length at rest, and the gap below it to the lower eye. */
 	float SpringTopOffset = 0.f;

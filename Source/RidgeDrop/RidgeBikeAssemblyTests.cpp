@@ -9,6 +9,8 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Editor.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
@@ -497,6 +499,156 @@ bool FRidgeAssemblySpringTest::RunTest(const FString& Parameters)
 
 namespace RidgeBikeAssemblyTest
 {
+	/** True when every part is showing (and there is at least one). */
+	bool AllShowing(const TArray<UStaticMeshComponent*>& Parts)
+	{
+		bool bShowing = Parts.Num() > 0;
+		for (const UStaticMeshComponent* Part : Parts)
+		{
+			bShowing &= Part->IsVisible();
+		}
+		return bShowing;
+	}
+
+	bool NoneShowing(const TArray<UStaticMeshComponent*>& Parts)
+	{
+		bool bHidden = true;
+		for (const UStaticMeshComponent* Part : Parts)
+		{
+			bHidden &= !Part->IsVisible();
+		}
+		return bHidden;
+	}
+
+	/** The world positions of the two ends of a tube made from a cylinder (along the cylinder's own length). */
+	void TubeEnds(const UStaticMeshComponent& Tube, FVector& OutA, FVector& OutB)
+	{
+		const FBox Bounds = Tube.GetStaticMesh()->GetBoundingBox();
+		const FVector HalfLength(0.f, 0.f, 0.5f * Bounds.GetSize().Z);
+		OutA = Tube.GetComponentTransform().TransformPosition(Bounds.GetCenter() + HalfLength);
+		OutB = Tube.GetComponentTransform().TransformPosition(Bounds.GetCenter() - HalfLength);
+	}
+
+	/** How far along the shock (from its top eye towards the lower eye) a point is. */
+	float AlongShock(const ARidgeBikeAssembly& Bike, const FVector& Point)
+	{
+		const FVector Top = Bike.GetShockMountFrame()->GetComponentLocation();
+		const FVector Axis = (Bike.GetShockMountLink()->GetComponentLocation() - Top).GetSafeNormal();
+		return FVector::DotProduct(Point - Top, Axis);
+	}
+
+	/** The top and bottom ends of a tube, measured along the shock from its top eye. */
+	void TubeSpan(const ARidgeBikeAssembly& Bike, const UStaticMeshComponent& Tube, float& OutTop, float& OutBottom)
+	{
+		FVector A, B;
+		TubeEnds(Tube, A, B);
+		OutTop = FMath::Min(AlongShock(Bike, A), AlongShock(Bike, B));
+		OutBottom = FMath::Max(AlongShock(Bike, A), AlongShock(Bike, B));
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyShockSwitchTest, "RidgeDrop.Assembly.ShockSwitchesCoilAndAir",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyShockSwitchTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike) || !TestNotNull(TEXT("Bike has the model's coil spring"), Bike->GetSpring()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("The bike starts with the coil shock"), Bike->ShockType, ERidgeShockType::Coil);
+	TestTrue(TEXT("The model's shock body and lower eye are found"), Bike->GetCoilShockParts().Num() >= 2);
+	TestEqual(TEXT("All nine air shock parts are there"), Bike->GetAirShockParts().Num(), 9);
+
+	auto Check = [this, Bike](const TCHAR* When, bool bAir)
+	{
+		TestTrue(FString::Printf(TEXT("%s: coil shock body %s"), When, bAir ? TEXT("hidden") : TEXT("showing")),
+			bAir ? NoneShowing(Bike->GetCoilShockParts()) : AllShowing(Bike->GetCoilShockParts()));
+		TestTrue(FString::Printf(TEXT("%s: coil spring %s"), When, bAir ? TEXT("hidden") : TEXT("showing")), Bike->GetSpring()->IsVisible() != bAir);
+		TestTrue(FString::Printf(TEXT("%s: air shock %s"), When, bAir ? TEXT("showing") : TEXT("hidden")),
+			bAir ? AllShowing(Bike->GetAirShockParts()) : NoneShowing(Bike->GetAirShockParts()));
+	};
+	Check(TEXT("Coil at start"), false);
+
+	// As the Details panel does in the editor: change the setting, and the editor rebuilds the bike.
+	Bike->ShockType = ERidgeShockType::Air;
+	Bike->OnConstruction(Bike->GetActorTransform());
+	Check(TEXT("Air from the Details panel"), true);
+	TestTrue(TEXT("The frame and links are still there with the air shock"), Bike->GetReferenceParts().Num() > 60);
+
+	// As Play does: switch straight away, without a rebuild.
+	Bike->ToggleShockType();
+	TestEqual(TEXT("Toggling goes back to coil"), Bike->ShockType, ERidgeShockType::Coil);
+	Check(TEXT("Coil after toggling"), false);
+	Bike->SetShockType(ERidgeShockType::Air);
+	Check(TEXT("Air after SetShockType"), true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyAirShockTest, "RidgeDrop.Assembly.AirShockCompresses",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyAirShockTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike) || !TestNotNull(TEXT("Air can"), Bike->GetAirCan()) || !TestNotNull(TEXT("Stanchion"), Bike->GetAirStanchion()))
+	{
+		return false;
+	}
+	Bike->SetShockType(ERidgeShockType::Air);
+
+	// Through the whole travel: the can stays fixed to the top eye and the stanchion to the lower eye, both lie along
+	// the eye-to-eye line, the stanchion always reaches up inside the can without coming out of the head above it,
+	// and the stanchion showing below the can shrinks exactly as much as the shock does.
+	const float ShockRest = Bike->GetShockLength();
+	float CanTopRest = 0.f, CanBottomRest = 0.f, StanchionTopRest = 0.f, StanchionBottomRest = 0.f;
+	TubeSpan(*Bike, *Bike->GetAirCan(), CanTopRest, CanBottomRest);
+	TubeSpan(*Bike, *Bike->GetAirStanchion(), StanchionTopRest, StanchionBottomRest);
+	const float ShowingRest = StanchionBottomRest - CanBottomRest;
+	float ShowingFull = ShowingRest;
+	float WorstDrift = 0.f;
+	float WorstAxis = 0.f;
+	float LeastInside = TNumericLimits<float>::Max();
+	float HighestTop = TNumericLimits<float>::Max();
+	for (int32 Step = 0; Step <= 10; ++Step)
+	{
+		Bike->RearCompression = Step / 10.f;
+		Bike->UpdatePose();
+		float CanTop, CanBottom, StanchionTop, StanchionBottom;
+		TubeSpan(*Bike, *Bike->GetAirCan(), CanTop, CanBottom);
+		TubeSpan(*Bike, *Bike->GetAirStanchion(), StanchionTop, StanchionBottom);
+		ShowingFull = StanchionBottom - CanBottom;
+		// The can's ends keep their distance from the top eye, the stanchion's bottom its distance from the lower eye.
+		WorstDrift = FMath::Max(WorstDrift, FMath::Abs(CanTop - CanTopRest) + FMath::Abs(CanBottom - CanBottomRest));
+		WorstDrift = FMath::Max(WorstDrift, FMath::Abs((Bike->GetShockLength() - StanchionBottom) - (ShockRest - StanchionBottomRest)));
+		LeastInside = FMath::Min(LeastInside, CanBottom - StanchionTop);
+		HighestTop = FMath::Min(HighestTop, StanchionTop);
+
+		FVector A, B;
+		TubeEnds(*Bike->GetAirStanchion(), A, B);
+		const FVector ShockAxis = (Bike->GetShockMountLink()->GetComponentLocation() - Bike->GetShockMountFrame()->GetComponentLocation()).GetSafeNormal();
+		WorstAxis = FMath::Max(WorstAxis, 1.f - FMath::Abs(FVector::DotProduct((A - B).GetSafeNormal(), ShockAxis)));
+	}
+	const float ShockFull = Bike->GetShockLength();
+	AddInfo(FString::Printf(TEXT("Shock %.2f -> %.2f cm (stroke %.2f); stanchion showing %.2f -> %.2f cm; least inside the can %.2f cm; top of stanchion at least %.2f cm from the top eye; drift %.4f"),
+		ShockRest, ShockFull, ShockRest - ShockFull, ShowingRest, ShowingFull, LeastInside, HighestTop, WorstDrift));
+	// The linkage measured from the reference model gives a 4.6 cm stroke for 20.8 cm of wheel travel.
+	TestTrue(TEXT("The shock gets shorter through the travel (a stroke of 3-9 cm)"), ShockRest - ShockFull > 3.f && ShockRest - ShockFull < 9.f);
+	TestTrue(TEXT("The can and stanchion stay on their eyes"), WorstDrift < 0.01f);
+	TestTrue(TEXT("The stanchion lies along the shock"), WorstAxis < 1e-4f);
+	TestTrue(TEXT("The stanchion slides in by exactly the stroke"), FMath::IsNearlyEqual(ShowingRest - ShowingFull, ShockRest - ShockFull, 0.01f));
+	TestTrue(TEXT("The stanchion always reaches at least 1 cm inside the can"), LeastInside >= 1.f);
+	TestTrue(TEXT("Some stanchion still shows at full travel (it does not bottom out on the seal)"), ShowingFull > 0.f);
+	// Above the can is the damper head (from 0.8 cm below the top eye), which hides the stanchion's top end.
+	TestTrue(TEXT("The stanchion never comes out above the damper head"), HighestTop >= 0.8f - 0.01f);
+	return true;
+}
+
+namespace RidgeBikeAssemblyTest
+{
 	ARidgeBikeAssembly* FindPlayBike()
 	{
 		UWorld* World = GEditor ? GEditor->PlayWorld.Get() : nullptr;
@@ -530,6 +682,52 @@ bool FRidgeAssemblyPlayTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The frame, links, fork, bars and shock all show in Play"), Shown > 60);
 		TestTrue(TEXT("The spring shows in Play"), Bike->GetSpring() && Bike->GetSpring()->IsVisible());
 		TestTrue(TEXT("Test motion moves the rear suspension in Play"), Bike->GetShockLength() < 24.6f);
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyPlayShockTest, "RidgeDrop.Assembly.ShockSwitchWorksInPlay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyPlayShockTest::RunTest(const FString& Parameters)
+{
+	// Plays the workshop level, presses T as the player would, and checks the air shock shows and works the travel.
+	AutomationOpenMap(TEXT("/Game/Maps/Test/L_BikeWorkshop"));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
+	{
+		ARidgeBikeAssembly* Bike = FindPlayBike();
+		APlayerController* Player = Bike ? Bike->GetWorld()->GetFirstPlayerController() : nullptr;
+		if (TestNotNull(TEXT("Bike is in the played level"), Bike) && TestNotNull(TEXT("A player is playing"), Player))
+		{
+			TestEqual(TEXT("Play starts with the coil shock"), Bike->ShockType, ERidgeShockType::Coil);
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::T, IE_Pressed, 1.f));
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::T, IE_Released, 0.f));
+		}
+		return true;
+	}));
+	// Key presses are handled on the player's next update; then give the test motion time to work the rear end.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
+	{
+		ARidgeBikeAssembly* Bike = FindPlayBike();
+		if (!TestNotNull(TEXT("Bike is still in the played level"), Bike))
+		{
+			return true;
+		}
+		AddInfo(FString::Printf(TEXT("In Play after T: %s shock, shock %.2f cm"),
+			Bike->ShockType == ERidgeShockType::Air ? TEXT("air") : TEXT("coil"), Bike->GetShockLength()));
+		TestEqual(TEXT("Pressing T switches to the air shock"), Bike->ShockType, ERidgeShockType::Air);
+		TestTrue(TEXT("The air shock shows in Play"), AllShowing(Bike->GetAirShockParts()));
+		TestTrue(TEXT("The coil shock and spring are hidden in Play"), NoneShowing(Bike->GetCoilShockParts()) && !Bike->GetSpring()->IsVisible());
+		TestTrue(TEXT("Test motion works the air shock in Play"), Bike->GetShockLength() < 24.6f);
+		// The stanchion follows the lower eye in Play too.
+		float StanchionTop, StanchionBottom;
+		TubeSpan(*Bike, *Bike->GetAirStanchion(), StanchionTop, StanchionBottom);
+		TestTrue(TEXT("The stanchion stays on the lower eye in Play"), FMath::IsNearlyEqual(Bike->GetShockLength() - StanchionBottom, 3.4f, 0.01f));
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
