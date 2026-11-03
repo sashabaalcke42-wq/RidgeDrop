@@ -13,7 +13,8 @@ $git = @("-c", "safe.directory=$($Destination -replace '\\', '/')", "-C", $Desti
 $dstHead = (& git @git rev-parse HEAD).Trim()
 & git -C $Src merge-base --is-ancestor $dstHead HEAD
 if ($LASTEXITCODE -ne 0) { "STOPPED: the drive has commits this copy doesn't (drive at $dstHead). Merge them first."; exit 1 }
-if (& git @git status --porcelain) { "STOPPED: the drive has uncommitted changes. Commit or move them first."; exit 1 }
+# The .claude folder holds each computer's own Claude settings (not in git), so it does not count.
+if (& git @git status --porcelain -- . ":(exclude).claude") { "STOPPED: the drive has uncommitted changes. Commit or move them first."; exit 1 }
 
 # Prove the drive can be written before copying.
 $probe = Join-Path $Destination ".copy_probe.tmp"
