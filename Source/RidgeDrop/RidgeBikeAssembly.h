@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "RidgeChassisParts.h"
 #include "RidgeDrivetrainParts.h"
 #include "RidgeWheel.h"
 #include "RidgeBikeAssembly.generated.h"
@@ -35,9 +36,11 @@ enum class ERidgeShockType : uint8
  *   HeadAxis/SteeringPivot  turns the bars, fork and front wheel about the head tube (SteerAngle)
  *   ForkSlider              slides the fork lowers and front wheel up the fork (ForkCompression)
  *   LowerLink, UpperLink    the two short links; the rear triangle (Swingarm) hangs between them (RearCompression)
- *   ShockAxis/ShockLowerEye the shock body aims at the lower link; its lower eye slides and the spring squashes
+ *   Shock/ShockLowerEye the shock body aims at the lower link; its lower eye slides and the spring squashes
  *                           (coil), or the air can slides up over the gold damper body (air)
  * Bolted-on parts are their own components (URidgePart), so each can later be swapped:
+ *   Fork, Handlebar         on the steering; the ForkSlider pivot on the fork is its lowers
+ *   Shock                   the shock part, lying along its two eyes; Front/RearWheelPart at each axle carry the wheels
  *   BottomBracketPart       the bottom bracket in the frame's shell; the Crankset part turns in it (CrankAngle)
  *   Left/RightPedal         on the end of each crank arm, turned back the other way so the pedals stay level
  *   Cassette                on the rear axle, spinning with the rear wheel; its Gear picks the chain's cog
@@ -75,20 +78,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "5", ClampMax = "25"))
 	float HeadTubeLength = 11.45f;
 
-	/**
-	 * Fork length from the front axle to the bottom of the head tube, fully extended (includes the lower headset cup).
-	 * Puts the front axle where the model's fork has it: 85.3 cm in front of the bottom bracket and 1.2 cm above it.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "40", ClampMax = "70"))
-	float ForkAxleToCrown = 62.98f;
-
-	/** How far the front axle sits in front of the steering axis, as the model's fork crowns place it. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "0", ClampMax = "10"))
-	float ForkOffset = 3.65f;
-
-	/** Fork travel (a 29" DH fork on the reference bike: 203 mm). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "5", ClampMax = "25"))
-	float ForkTravel = 20.3f;
+	// Fork length, offset and travel are the fork part's own settings.
 
 	/** Rear wheel size. Size L of the reference bike runs a 27.5" rear with a 29" front ("mullet"). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry")
@@ -192,7 +182,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pose", meta = (ClampMin = "-60", ClampMax = "60"))
 	float SteerAngle = 0.f;
 
-	/** How far the fork is pushed in: 0 = fully extended, 1 = all of ForkTravel used. */
+	/** How far the fork is pushed in: 0 = fully extended, 1 = all of the fork's travel used. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pose", meta = (ClampMin = "0", ClampMax = "1"))
 	float ForkCompression = 0.f;
 
@@ -239,7 +229,6 @@ public:
 	USceneComponent* GetSwingarm() const { return Swingarm; }
 	USceneComponent* GetShockMountFrame() const { return ShockMountFrame; }
 	USceneComponent* GetShockMountLink() const { return ShockMountLink; }
-	USceneComponent* GetShockAxis() const { return ShockAxis; }
 	USceneComponent* GetShockLowerEye() const { return ShockLowerEye; }
 
 	/** The crank spindle (turns about the bottom bracket, with the arms and chainring) and each pedal's own axle on it. */
@@ -263,6 +252,12 @@ public:
 	USceneComponent* GetDerailleurCage() const { return DerailleurCage; }
 	USceneComponent* GetUpperPulley() const { return UpperPulley; }
 	USceneComponent* GetLowerPulley() const { return LowerPulley; }
+
+	/** The fork, shock, handlebar and wheel parts (modular parts step 3). */
+	URidgeFork* GetFork() const { return Fork; }
+	URidgeShock* GetShock() const { return Shock; }
+	URidgeHandlebar* GetHandlebar() const { return Handlebar; }
+	URidgeWheelPart* GetWheelPart(bool bFront) const { return bFront ? FrontWheelPart : RearWheelPart; }
 
 	/** The rear drivetrain parts (modular parts step 2). */
 	URidgeCassette* GetCassette() const { return Cassette; }
@@ -331,6 +326,11 @@ private:
 		FVector RearAxle = FVector::ZeroVector;
 	};
 
+	/**
+	 * Hangs every built-in part back on the parent this class gives it. A level saved before a part was added or
+	 * renamed can still hold the old attachments (e.g. the shock's eye on the old "ShockAxis" pivot).
+	 */
+	void RestoreDesignedAttachments();
 	void PlacePivots();
 	void PrepareWheels();
 	void MakePaints();
@@ -362,6 +362,8 @@ private:
 	FVector Scaled(const FVector& Point) const { return FVector(Point.X, 0.f, Point.Z) * FrameScale; }
 	FVector HeadTubeTop() const { return FVector(Reach, 0.f, Stack) * FrameScale; }
 	FTransform HeadAxisTransform() const;
+	/** Where the cockpit sits at rest: on the model's own head tube, which the frame's size does not scale. */
+	FTransform CockpitRestTransform() const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> BottomBracket;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> HeadAxis;
@@ -376,7 +378,11 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> UpperLinkRearEnd;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> SwingarmLowerPivot;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> SwingarmUpperPivot;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockAxis;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeShock> Shock;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeFork> Fork;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeHandlebar> Handlebar;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeWheelPart> FrontWheelPart;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeWheelPart> RearWheelPart;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockLowerEye;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> SpringBase;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeBottomBracket> BottomBracketPart;

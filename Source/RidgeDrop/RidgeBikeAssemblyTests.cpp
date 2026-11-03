@@ -142,7 +142,8 @@ bool FRidgeAssemblyGeometryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Shock mounts are the model's 24.7 cm apart, at the frame's size"), FMath::IsNearlyEqual(Bike->GetShockLength(), 24.71f * Bike->FrameScale, 0.05f));
 	TestTrue(TEXT("Lower link drives the shock"), Bike->GetShockMountLink()->GetAttachParent() == Bike->GetLowerLink());
 	TestTrue(TEXT("Rear wheel hangs off the rear triangle"), Rear->GetAttachParentActor() == Bike
-		&& Rear->GetRootComponent()->GetAttachParent()->GetAttachParent() == Bike->GetSwingarm());
+		&& Rear->GetRootComponent()->GetAttachParent()->GetAttachParent() == Bike->GetWheelPart(false)
+		&& Bike->GetWheelPart(false)->GetAttachParent() == Bike->GetSwingarm());
 	return true;
 }
 
@@ -280,7 +281,7 @@ bool FRidgeAssemblyForkTest::RunTest(const FString& Parameters)
 	{
 		Pose(*Bike, 0.f, Compression);
 		const FVector Move = Bike->GetFrontAxleLocation() - Extended;
-		const float Expected = Bike->ForkTravel * Compression;
+		const float Expected = Bike->GetFork()->Travel * Compression;
 		AddInfo(FString::Printf(TEXT("Compression %.2f: axle moved %.2f cm (expected %.2f), %.3f cm off the fork axis"),
 			Compression, Move.Size(), Expected, (Move - Axis * (Move | Axis)).Size()));
 		TestTrue(*FString::Printf(TEXT("Axle moves %.1f cm up the fork at %.0f%%"), Expected, Compression * 100.f), FMath::IsNearlyEqual(Move | Axis, Expected, 0.01f));
@@ -292,7 +293,7 @@ bool FRidgeAssemblyForkTest::RunTest(const FString& Parameters)
 	Pose(*Bike, 25.f, 0.f);
 	const FVector TurnedExtended = Bike->GetFrontAxleLocation();
 	Pose(*Bike, 25.f, 0.5f);
-	TestTrue(TEXT("Turned fork compresses along the steering axis"), FMath::IsNearlyEqual((Bike->GetFrontAxleLocation() - TurnedExtended) | Axis, Bike->ForkTravel * 0.5f, 0.01f));
+	TestTrue(TEXT("Turned fork compresses along the steering axis"), FMath::IsNearlyEqual((Bike->GetFrontAxleLocation() - TurnedExtended) | Axis, Bike->GetFork()->Travel * 0.5f, 0.01f));
 	return true;
 }
 
@@ -446,6 +447,29 @@ bool FRidgeAssemblyPartsTest::RunTest(const FString& Parameters)
 	}
 	AddInfo(FString::Printf(TEXT("%d parts, %.0f g"), Parts.Num(), Grams));
 	TestTrue(TEXT("Bottom bracket, crankset and both pedals are parts"), Parts.Num() >= 4);
+
+	// The fork, shock, handlebar and both wheels are parts too, each on its own mount with its model meshes on it.
+	TestTrue(TEXT("12 parts in all"), Parts.Num() == 12);
+	TestTrue(TEXT("The fork turns with the steering, and its lowers slide on it"), Bike->GetFork()->GetAttachParent() == Bike->GetSteeringPivot() && Bike->GetForkSlider()->GetAttachParent() == Bike->GetFork());
+	TestTrue(TEXT("The handlebar turns with the steering"), Bike->GetHandlebar()->GetAttachParent() == Bike->GetSteeringPivot());
+	TestTrue(TEXT("The front wheel hangs off its wheel part on the fork lowers"), Bike->GetWheelPart(true)->GetAttachParent() == Bike->GetForkSlider()
+		&& Bike->GetFrontAxleLocation().Equals(Bike->GetWheelPart(true)->GetComponentLocation(), 0.01f));
+	TestTrue(TEXT("The rear wheel hangs off its wheel part on the rear triangle"), Bike->GetWheelPart(false)->GetAttachParent() == Bike->GetSwingarm()
+		&& Bike->GetRearAxleLocation().Equals(Bike->GetWheelPart(false)->GetComponentLocation(), 0.01f));
+	TestTrue(TEXT("The shock lies along its eyes"), Bike->GetShock() == Bike->GetShock());
+	if (Bike->HasReferenceModel())
+	{
+		int32 OnFork = 0;
+		int32 OnBar = 0;
+		for (const UStaticMeshComponent* Mesh : Bike->GetReferenceParts())
+		{
+			OnFork += Mesh->GetAttachParent() == Bike->GetFork();
+			OnBar += Mesh->GetAttachParent() == Bike->GetHandlebar();
+		}
+		AddInfo(FString::Printf(TEXT("%d model parts on the fork, %d on the handlebar"), OnFork, OnBar));
+		TestTrue(TEXT("The fork's crowns and stanchions are on the fork part"), OnFork > 0);
+		TestTrue(TEXT("The bars, stem and levers are on the handlebar part"), OnBar > 0);
+	}
 	TestTrue(TEXT("The crankset turns in the bottom bracket"), Bike->GetCrankset()->GetAttachParent() == Bike->GetBottomBracketPart());
 	TestTrue(TEXT("The pedals bolt to the crankset"), Bike->GetPedal(true)->GetAttachParent() == Bike->GetCrankset() && Bike->GetPedal(false)->GetAttachParent() == Bike->GetCrankset());
 	TestTrue(TEXT("The left pedal knows it is the left"), Bike->GetPedal(true)->bLeft && !Bike->GetPedal(false)->bLeft);
@@ -810,8 +834,8 @@ bool FRidgeAssemblySpringTest::RunTest(const FString& Parameters)
 		WorstSeat = FMath::Max(WorstSeat, FMath::Max(FMath::Abs(TopGap() - TopRest), FMath::Abs(BottomGap() - BottomRest)));
 		// The spring copy is laid along the eye-to-eye line.
 		const FVector SpringAxis = (Bike->GetSpringBottom() - Bike->GetSpringTop()).GetSafeNormal();
-		const FVector ShockAxis = (Bike->GetShockMountLink()->GetComponentLocation() - Bike->GetShockMountFrame()->GetComponentLocation()).GetSafeNormal();
-		WorstSeat = FMath::Max(WorstSeat, (SpringAxis - ShockAxis).Size() * 10.f);
+		const FVector Shock = (Bike->GetShockMountLink()->GetComponentLocation() - Bike->GetShockMountFrame()->GetComponentLocation()).GetSafeNormal();
+		WorstSeat = FMath::Max(WorstSeat, (SpringAxis - Shock).Size() * 10.f);
 	}
 	AddInfo(FString::Printf(TEXT("Spring %.2f cm at rest, %.2f cm at full travel (shock %.2f cm); worst seat drift %.4f cm"),
 		SpringRest, Last, Bike->GetShockLength(), WorstSeat));
@@ -920,7 +944,7 @@ namespace RidgeBikeAssemblyTest
 	}
 
 	/** How far a tube's axis is from the shock's eye-to-eye line, and how parallel to it it lies (1 = parallel). */
-	void TubeFromShockAxis(const ARidgeBikeAssembly& Bike, const UStaticMeshComponent& Tube, float& OutDistance, float& OutParallel)
+	void TubeFromShock(const ARidgeBikeAssembly& Bike, const UStaticMeshComponent& Tube, float& OutDistance, float& OutParallel)
 	{
 		const FVector Top = Bike.GetShockMountFrame()->GetComponentLocation();
 		const FVector Axis = (Bike.GetShockMountLink()->GetComponentLocation() - Top).GetSafeNormal();
@@ -993,13 +1017,13 @@ bool FRidgeAssemblyAirShockTest::RunTest(const FString& Parameters)
 		LeastBelow = FMath::Min(LeastBelow, Now.CanBottom - Now.GoldBottom);
 
 		float Distance, Parallel;
-		TubeFromShockAxis(*Bike, *Bike->GetAirStanchion(), Distance, Parallel);
+		TubeFromShock(*Bike, *Bike->GetAirStanchion(), Distance, Parallel);
 		WorstAxis = FMath::Max(WorstAxis, FMath::Max(Distance, 1.f - Parallel));
 	}
 	const float ShockFull = Bike->GetShockLength();
 
 	float ReservoirDistance, ReservoirParallel;
-	TubeFromShockAxis(*Bike, *Bike->GetAirReservoir(), ReservoirDistance, ReservoirParallel);
+	TubeFromShock(*Bike, *Bike->GetAirReservoir(), ReservoirDistance, ReservoirParallel);
 	const float CanDiameter = TubeDiameter(*Bike->GetAirCan());
 	const float GoldDiameter = TubeDiameter(*Bike->GetAirStanchion());
 	const float ReservoirGap = ReservoirDistance - 0.5f * TubeDiameter(*Bike->GetAirReservoir()) - 0.5f * CanDiameter;
@@ -1109,6 +1133,8 @@ bool FRidgeAssemblyPlayShockTest::RunTest(const FString& Parameters)
 		// The can follows the lower eye in Play too (its bottom sits on the 5.5 cm lower section and neck).
 		float CanTop, CanBottom;
 		TubeSpan(*Bike, *Bike->GetAirCan(), CanTop, CanBottom);
+		AddInfo(FString::Printf(TEXT("In Play the can runs %.2f to %.2f cm along the %.2f cm shock"), CanTop, CanBottom, Bike->GetShockLength()));
+		TestTrue(TEXT("The lower eye lines up with the shock in Play"), Bike->GetShockLowerEye()->GetRelativeRotation().IsNearlyZero(0.01f));
 		TestTrue(TEXT("The can stays on the lower eye in Play"), FMath::IsNearlyEqual(Bike->GetShockLength() - CanBottom, 5.5f, 0.01f));
 		return true;
 	}));
@@ -1257,7 +1283,7 @@ namespace RidgeBikeAssemblyTest
 			: Parent == Bike.GetSwingarm() ? TEXT("rear triangle")
 			: Parent == Bike.GetLowerLink() ? TEXT("lower link")
 			: Parent == Bike.GetShockLowerEye() ? TEXT("air can")
-			: Parent == Bike.GetShockAxis() ? TEXT("shock body")
+			: Parent == Bike.GetShock() ? TEXT("shock body")
 			: Parent == Bike.GetSteeringPivot() || Parent == Bike.GetForkSlider() ? TEXT("front end")
 			: TEXT("frame");
 	}
@@ -1300,7 +1326,7 @@ bool FRidgeAssemblyReservoirClearanceTest::RunTest(const FString& Parameters)
 	}
 	for (const UStaticMeshComponent* Part : Bike->GetReferenceParts())
 	{
-		if (Part->GetAttachParent() != Bike->GetShockAxis() && Part->GetAttachParent() != Bike->GetShockLowerEye())
+		if (Part->GetAttachParent() != Bike->GetShock() && Part->GetAttachParent() != Bike->GetShockLowerEye())
 		{
 			Others.Add(Part);
 		}
@@ -1349,7 +1375,7 @@ bool FRidgeAssemblyReservoirClearanceTest::RunTest(const FString& Parameters)
 					FWorst& Worst = WorstByPair.FindOrAdd(Solid.Name + TEXT(" / ") + Part, FWorst{ Range });
 					if (Gap < Worst.Gap)
 					{
-						Worst = { Gap, float(Step) / Steps, Bike->GetShockAxis()->GetComponentTransform().InverseTransformPosition(Point) };
+						Worst = { Gap, float(Step) / Steps, Bike->GetShock()->GetComponentTransform().InverseTransformPosition(Point) };
 					}
 				}
 				const FVector Middle = 0.5f * (Solid.A + Solid.B);

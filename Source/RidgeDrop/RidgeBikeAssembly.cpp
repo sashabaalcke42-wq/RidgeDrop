@@ -423,23 +423,39 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	SwingarmLowerPivot = MakePoint(this, TEXT("SwingarmLowerPivot"), Swingarm);
 	SwingarmUpperPivot = MakePoint(this, TEXT("SwingarmUpperPivot"), Swingarm);
 
+	// Each wheel hangs off its own wheel part at the axle.
+	RearWheelPart = CreateDefaultSubobject<URidgeWheelPart>(TEXT("RearWheelPart"));
+	RearWheelPart->SetupAttachment(Swingarm);
+	RearWheelPart->PartName = TEXT("Talus Gravity DH wheel 27.5 rear");
+	RearWheelPart->TyrePressure = 28.f;
 	RearWheel = CreateDefaultSubobject<UChildActorComponent>(TEXT("RearWheel"));
-	RearWheel->SetupAttachment(Swingarm);
+	RearWheel->SetupAttachment(RearWheelPart);
 	RearWheel->SetChildActorClass(ARidgeWheel::StaticClass());
 
+	// The fork turns with the bars; its lowers (ForkSlider) slide up it. The handlebar clamps to it too.
 	HeadAxis = MakePoint(this, TEXT("HeadAxis"), BottomBracket);
 	SteeringPivot = MakePoint(this, TEXT("SteeringPivot"), HeadAxis);
-	ForkSlider = MakePoint(this, TEXT("ForkSlider"), SteeringPivot);
+	Fork = CreateDefaultSubobject<URidgeFork>(TEXT("Fork"));
+	Fork->SetupAttachment(SteeringPivot);
+	Handlebar = CreateDefaultSubobject<URidgeHandlebar>(TEXT("Handlebar"));
+	Handlebar->SetupAttachment(SteeringPivot);
+	ForkSlider = MakePoint(this, TEXT("ForkSlider"), Fork);
 
+	FrontWheelPart = CreateDefaultSubobject<URidgeWheelPart>(TEXT("FrontWheelPart"));
+	FrontWheelPart->SetupAttachment(ForkSlider);
+	FrontWheelPart->PartName = TEXT("Talus Gravity DH wheel 29 front");
+	FrontWheelPart->MassGrams = 2100.f;
+	FrontWheelPart->TyrePressure = 25.f;
 	FrontWheel = CreateDefaultSubobject<UChildActorComponent>(TEXT("FrontWheel"));
-	FrontWheel->SetupAttachment(ForkSlider);
+	FrontWheel->SetupAttachment(FrontWheelPart);
 	FrontWheel->SetChildActorClass(ARidgeWheel::StaticClass());
 
-	// The shock: its body hangs from the frame mount and points at the lower link mount; its lower eye slides along
-	// that line, and the spring between them squashes.
-	ShockAxis = MakePoint(this, TEXT("ShockAxis"), BottomBracket);
-	ShockLowerEye = MakePoint(this, TEXT("ShockLowerEye"), ShockAxis);
-	SpringBase = MakePoint(this, TEXT("SpringBase"), ShockAxis);
+	// The shock part: its body hangs from the frame mount and points at the lower link mount; its lower eye slides
+	// along that line, and the spring between them squashes.
+	Shock = CreateDefaultSubobject<URidgeShock>(TEXT("Shock"));
+	Shock->SetupAttachment(BottomBracket);
+	ShockLowerEye = MakePoint(this, TEXT("ShockLowerEye"), Shock);
+	SpringBase = MakePoint(this, TEXT("SpringBase"), Shock);
 
 	// Bolted-on parts: the bottom bracket in the frame's shell, the crankset turning in it, a pedal on each arm.
 	BottomBracketPart = CreateDefaultSubobject<URidgeBottomBracket>(TEXT("BottomBracketPart"));
@@ -479,18 +495,18 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	};
 	auto MakeShockPart = [&](const TCHAR* Name, USceneComponent* Parent) { return MakeShockMesh(Name, Parent, Cylinder.Object); };
 	auto MakeShockBox = [&](const TCHAR* Name, USceneComponent* Parent) { return MakeShockMesh(Name, Parent, Cube.Object); };
-	AirTopEye = MakeShockPart(TEXT("AirTopEye"), ShockAxis);
-	AirTopTab = MakeShockBox(TEXT("AirTopTab"), ShockAxis);
-	AirTopBushing = MakeShockPart(TEXT("AirTopBushing"), ShockAxis);
-	AirHead = MakeShockPart(TEXT("AirHead"), ShockAxis);
-	AirRedTower = MakeShockPart(TEXT("AirRedTower"), ShockAxis);
-	AirReservoir = MakeShockPart(TEXT("AirReservoir"), ShockAxis);
-	AirBlueTower = MakeShockPart(TEXT("AirBlueTower"), ShockAxis);
-	AirBlueKnob = MakeShockPart(TEXT("AirBlueKnob"), ShockAxis);
-	AirBlueKnobBolt = MakeShockPart(TEXT("AirBlueKnobBolt"), ShockAxis);
-	AirRedKnob = MakeShockPart(TEXT("AirRedKnob"), ShockAxis);
-	AirStanchion = MakeShockPart(TEXT("AirStanchion"), ShockAxis);
-	AirORing = MakeShockPart(TEXT("AirORing"), ShockAxis);
+	AirTopEye = MakeShockPart(TEXT("AirTopEye"), Shock);
+	AirTopTab = MakeShockBox(TEXT("AirTopTab"), Shock);
+	AirTopBushing = MakeShockPart(TEXT("AirTopBushing"), Shock);
+	AirHead = MakeShockPart(TEXT("AirHead"), Shock);
+	AirRedTower = MakeShockPart(TEXT("AirRedTower"), Shock);
+	AirReservoir = MakeShockPart(TEXT("AirReservoir"), Shock);
+	AirBlueTower = MakeShockPart(TEXT("AirBlueTower"), Shock);
+	AirBlueKnob = MakeShockPart(TEXT("AirBlueKnob"), Shock);
+	AirBlueKnobBolt = MakeShockPart(TEXT("AirBlueKnobBolt"), Shock);
+	AirRedKnob = MakeShockPart(TEXT("AirRedKnob"), Shock);
+	AirStanchion = MakeShockPart(TEXT("AirStanchion"), Shock);
+	AirORing = MakeShockPart(TEXT("AirORing"), Shock);
 	AirCan = MakeShockPart(TEXT("AirCan"), ShockLowerEye);
 	AirCanLip = MakeShockPart(TEXT("AirCanLip"), ShockLowerEye);
 	AirValve = MakeShockPart(TEXT("AirValve"), ShockLowerEye);
@@ -521,6 +537,7 @@ void ARidgeBikeAssembly::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 
+	RestoreDesignedAttachments();
 	PrepareWheels();
 	PlacePivots();
 	FindLinkageRange();
@@ -538,6 +555,7 @@ void ARidgeBikeAssembly::BeginPlay()
 
 	// Play runs on a copy of the level, which does not carry the parts made in the editor (they are transient) nor the
 	// linkage range worked out there, so build them again here.
+	RestoreDesignedAttachments();
 	PrepareWheels();
 	PlacePivots();
 	FindLinkageRange();
@@ -621,7 +639,7 @@ TArray<UStaticMeshComponent*> ARidgeBikeAssembly::GetCoilShockParts() const
 	TArray<UStaticMeshComponent*> Parts;
 	for (UStaticMeshComponent* Part : ReferenceParts)
 	{
-		if (IsValid(Part) && (Part->GetAttachParent() == ShockAxis || Part->GetAttachParent() == ShockLowerEye))
+		if (IsValid(Part) && (Part->GetAttachParent() == Shock || Part->GetAttachParent() == ShockLowerEye))
 		{
 			Parts.Add(Part);
 		}
@@ -754,7 +772,7 @@ void ARidgeBikeAssembly::ApplyPose(float Steer, float Compression, float Rear, f
 	// Turning is a spin about the steering axis, which is HeadAxis's Z.
 	SteeringPivot->SetRelativeRotation(FRotator(0.f, FMath::Clamp(Steer, -60.f, 60.f), 0.f));
 	// Compressing slides the lowers (and the front wheel with them) up the fork, which is parallel to the steering axis.
-	ForkSlider->SetRelativeLocation(FVector(ForkOffset * FrameScale, 0.f, ForkTravel * FMath::Clamp(Compression, 0.f, 1.f)));
+	ForkSlider->SetRelativeLocation(FVector(Fork->Offset * FrameScale, 0.f, Fork->Travel * FMath::Clamp(Compression, 0.f, 1.f)));
 
 	// The rear: find the lower link angle that lifts the axle by the asked-for travel, then put every piece where the
 	// linkage says. The rear triangle is placed by its lower joint and turned by its own angle.
@@ -968,13 +986,14 @@ void ARidgeBikeAssembly::AimShock()
 	// The shock lies along the line between its two eyes: X runs from the frame mount towards the lower link mount.
 	const FVector LinkEye = GetRootComponent()->GetComponentTransform().InverseTransformPosition(ShockMountLink->GetComponentLocation());
 	const FVector Along = LinkEye - Scaled(ShockFrameMountLocation);
-	ShockAxis->SetRelativeTransform(FTransform(FRotator(FMath::RadiansToDegrees(SideAngle(Along)), 0.f, 0.f), Scaled(ShockFrameMountLocation)));
+	Shock->SetRelativeTransform(FTransform(FRotator(FMath::RadiansToDegrees(SideAngle(Along)), 0.f, 0.f), Scaled(ShockFrameMountLocation)));
 	const float Length = Along.Size();
-	ShockLowerEye->SetRelativeLocation(FVector(Length, 0.f, 0.f));
+	// Location and rotation both: a level saved before the shock became a part can hold a stale turn on the eye.
+	ShockLowerEye->SetRelativeLocationAndRotation(FVector(Length, 0.f, 0.f), FRotator::ZeroRotator);
 
 	// The spring's top sits on a seat on the shock body and its bottom on a seat by the lower eye, so it takes up
 	// whatever room is left between them.
-	SpringBase->SetRelativeLocation(FVector(SpringTopOffset, 0.f, 0.f));
+	SpringBase->SetRelativeLocationAndRotation(FVector(SpringTopOffset, 0.f, 0.f), FRotator::ZeroRotator);
 	if (SpringRestLength > KINDA_SMALL_NUMBER)
 	{
 		const float SpringLength = FMath::Max(Length - SpringBottomGap - SpringTopOffset, 0.05f * SpringRestLength);
@@ -1099,12 +1118,42 @@ FTransform ARidgeBikeAssembly::HeadAxisTransform() const
 	return FTransform(FRotationMatrix::MakeFromZX(SteeringUp(), SteeringForward()).Rotator(), HeadTubeTop());
 }
 
+void ARidgeBikeAssembly::RestoreDesignedAttachments()
+{
+	// The class default's own components carry the designed hierarchy: match each of ours to its parent there by name.
+	TArray<USceneComponent*> Mine;
+	GetComponents<USceneComponent>(Mine);
+	for (USceneComponent* Component : Mine)
+	{
+		const USceneComponent* Archetype = Cast<USceneComponent>(Component->GetArchetype());
+		const USceneComponent* DesignedParent = Archetype && Archetype != Component ? Archetype->GetAttachParent() : nullptr;
+		if (!DesignedParent || Component->CreationMethod != EComponentCreationMethod::Native)
+		{
+			continue;
+		}
+		USceneComponent* const* Parent = Mine.FindByPredicate([DesignedParent](const USceneComponent* Candidate) { return Candidate->GetFName() == DesignedParent->GetFName(); });
+		if (Parent && Component->GetAttachParent() != *Parent)
+		{
+			Component->AttachToComponent(*Parent, FAttachmentTransformRules::KeepRelativeTransform);
+		}
+	}
+}
+
+FTransform ARidgeBikeAssembly::CockpitRestTransform() const
+{
+	return FTransform(HeadAxisTransform().GetRotation(), FVector(Reach, 0.f, Stack));
+}
+
 void ARidgeBikeAssembly::PlacePivots()
 {
 	const FTransform AxisTransform = HeadAxisTransform();
 	HeadAxis->SetRelativeTransform(AxisTransform);
 	// Undo the head tube's lean so the front wheel stands upright in the bike's own plane. The fork is sized with the frame.
-	FrontWheel->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -(HeadTubeLength + ForkAxleToCrown) * FrameScale), AxisTransform.GetRotation().Inverse());
+	Fork->SetRelativeTransform(FTransform::Identity);
+	FrontWheelPart->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -(HeadTubeLength + Fork->AxleToCrown) * FrameScale), AxisTransform.GetRotation().Inverse());
+	FrontWheel->SetRelativeTransform(FTransform::Identity);
+	// The cockpit keeps its real size, placed against the model's own (unscaled) head tube.
+	Handlebar->SetRelativeTransform(CockpitRestTransform() * AxisTransform.Inverse());
 
 	LowerLink->SetRelativeLocation(Scaled(LowerLinkFramePivot));
 	LowerLinkRearEnd->SetRelativeLocation(Scaled(LowerLinkRearPivot) - Scaled(LowerLinkFramePivot));
@@ -1115,7 +1164,8 @@ void ARidgeBikeAssembly::PlacePivots()
 	// The rear triangle is positioned by its lower joint; everything on it is relative to that joint, at rest.
 	SwingarmLowerPivot->SetRelativeLocation(FVector::ZeroVector);
 	SwingarmUpperPivot->SetRelativeLocation(Scaled(UpperLinkRearPivot) - Scaled(LowerLinkRearPivot));
-	RearWheel->SetRelativeLocationAndRotation(Scaled(RearAxleLocation) - Scaled(LowerLinkRearPivot), FRotator::ZeroRotator);
+	RearWheelPart->SetRelativeLocationAndRotation(Scaled(RearAxleLocation) - Scaled(LowerLinkRearPivot), FRotator::ZeroRotator);
+	RearWheel->SetRelativeTransform(FTransform::Identity);
 
 	ShockMountFrame->SetRelativeLocation(Scaled(ShockFrameMountLocation));
 
@@ -1288,9 +1338,13 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 			case EGroup::Swingarm:   Parent = Swingarm;      Rest = FTransform(Scaled(LowerLinkRearPivot)); break;
 			case EGroup::LowerLink:  Parent = LowerLink;     Rest = FTransform(Scaled(LowerLinkFramePivot)); break;
 			case EGroup::UpperLink:  Parent = UpperLink;     Rest = FTransform(Scaled(UpperLinkFramePivot)); break;
-			case EGroup::Steering:   Parent = SteeringPivot; Rest = Info.Material.StartsWith(TEXT("M_Fox40")) ? AxisRest : CockpitRest; break;
-			case EGroup::ForkSlider: Parent = ForkSlider;    Rest = FTransform(FVector(ForkOffset * FrameScale, 0.f, 0.f)) * AxisRest; break;
-			case EGroup::ShockBody:  Parent = ShockAxis;     Rest = ShockRest; break;
+			case EGroup::Steering:
+				// The fork's crowns and stanchions are on the fork part, the bars, stem and levers on the handlebar.
+				Parent = Info.Material.StartsWith(TEXT("M_Fox40")) ? static_cast<USceneComponent*>(Fork) : Handlebar;
+				Rest = Info.Material.StartsWith(TEXT("M_Fox40")) ? AxisRest : CockpitRest;
+				break;
+			case EGroup::ForkSlider: Parent = ForkSlider;    Rest = FTransform(FVector(Fork->Offset * FrameScale, 0.f, 0.f)) * AxisRest; break;
+			case EGroup::ShockBody:  Parent = Shock;     Rest = ShockRest; break;
 			case EGroup::ShockLower: Parent = ShockLowerEye; Rest = FTransform(FVector(ShockRestLength, 0.f, 0.f)) * ShockRest; break;
 			case EGroup::Crank:      Parent = Crankset;      break;
 			case EGroup::LeftPedal:  Parent = LeftPedal;     Rest = FTransform(FVector(-CrankLength, 0.f, 0.f)); break;

@@ -9,7 +9,8 @@ Unreal: explain each step in plain words, work in small testable steps, and give
   - `RidgeBike`: riding physics pawn.
   - `RidgeWheel`: wheel, spokes and rotor.
   - `RidgePart`: base for every bolted-on part (fictional name, maker, weight, wear). `RidgeDrivetrainParts`: bottom
-    bracket, crankset, pedals, cassette, derailleur, chain. Each part keeps its own settings (e.g. `Cassette.Gear`).
+    bracket, crankset, pedals, cassette, derailleur, chain. `RidgeChassisParts`: fork, shock, handlebar, wheel parts.
+    Each part keeps its own settings (e.g. `Cassette.Gear`, `Fork.Travel`).
   - `RidgeBikeAssembly`: the visual bike: frame, linkage, fork, coil/air shock, drivetrain (cranks, pedals, our own chain, derailleur, cassette).
   - `RidgeBikeGameMode`.
   - `*Tests.cpp`: automation tests under `RidgeDrop.*`.
@@ -70,6 +71,6 @@ All of these are run from the project folder.
 ## Next
 
 1. B5c polish (optional): smooth lathe shapes for the shock.
-2. Modular parts (owner's idea, 3 Nov): steps 1-2 done (drivetrain parts). Step 3: shock, fork, wheels, handlebars as
-   parts. Step 4: B7 brakes built as parts. Later: a drivetrain sim (chain tension, angle, wear -> skipping), not
+2. Modular parts (owner's idea, 3 Nov): steps 1-3 done (drivetrain, fork, shock, bars, wheel parts).
+   `RestoreDesignedAttachments` re-hangs parts on their designed parents in levels saved before a part was added. Step 4: B7 brakes built as parts. Later: a drivetrain sim (chain tension, angle, wear -> skipping), not
    112 physics bodies.
