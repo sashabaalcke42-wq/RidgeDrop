@@ -85,8 +85,19 @@ namespace RidgeBikeAssembly
 	constexpr float ModelCrankLength = 18.4f;
 
 	/** Which moving part of the bike a reference model part rides on, and how it is painted. */
-	enum class EGroup : uint8 { Hidden, Frame, Swingarm, LowerLink, UpperLink, Steering, ForkSlider, ShockBody, ShockLower, Spring, FrontWheel, RearWheel };
+	enum class EGroup : uint8 { Hidden, Frame, Swingarm, LowerLink, UpperLink, Steering, ForkSlider, ShockBody, ShockLower, Spring, FrontWheel, RearWheel, Crank, LeftPedal, RightPedal };
 	enum class EPaint : uint8 { Frame, Dark, Stanchion, Spring, Tyre, Metal };
+
+	bool IsCrankArm(const FString& Name, const FString& Material)
+	{
+		return Material.StartsWith(TEXT("M_Crankset2")) && (Name == TEXT("Plane_008") || Name == TEXT("Plane_009"));
+	}
+
+	/** A pedal, or the end of its axle sticking out of the crank arm. */
+	bool IsPedalPart(const FString& Name, const FString& Material)
+	{
+		return Material.StartsWith(TEXT("M_Pedals")) || (Material.StartsWith(TEXT("M_Crankset2")) && (Name == TEXT("Circle_001") || Name == TEXT("Circle_026")));
+	}
 
 	/**
 	 * Sorts the reference model's parts by their part and material names (the model's parts are mostly unnamed).
@@ -157,18 +168,17 @@ namespace RidgeBikeAssembly
 		{
 			return EGroup::Steering;
 		}
-		// Seat, cranks, pedals, chain guide and anything unrecognised stay on the front triangle.
+		// Each pedal on its own axle (the right one is on +Y); the arms, spindle and chainring turn together.
+		if (IsPedalPart(Name, Material))
+		{
+			return FrameCentre.Y > 0.f ? EGroup::RightPedal : EGroup::LeftPedal;
+		}
+		if (Material.StartsWith(TEXT("M_Crankset")))
+		{
+			return EGroup::Crank;
+		}
+		// Seat, chain guide and anything unrecognised stay on the front triangle.
 		return EGroup::Frame;
-	}
-
-	bool IsCrankArm(const FString& Name, const FString& Material)
-	{
-		return Material.StartsWith(TEXT("M_Crankset2")) && (Name == TEXT("Plane_008") || Name == TEXT("Plane_009"));
-	}
-
-	bool IsPedalPart(const FString& Name, const FString& Material)
-	{
-		return Material.StartsWith(TEXT("M_Pedals")) || (Material.StartsWith(TEXT("M_Crankset2")) && (Name == TEXT("Circle_001") || Name == TEXT("Circle_026")));
 	}
 
 	USceneComponent* MakePoint(AActor* Owner, const TCHAR* Name, USceneComponent* Parent)
@@ -293,6 +303,11 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	ShockAxis = MakePoint(this, TEXT("ShockAxis"), BottomBracket);
 	ShockLowerEye = MakePoint(this, TEXT("ShockLowerEye"), ShockAxis);
 	SpringBase = MakePoint(this, TEXT("SpringBase"), ShockAxis);
+
+	// The cranks turn about the bottom bracket; each pedal turns on its own axle at the end of its arm.
+	CrankSpindle = MakePoint(this, TEXT("CrankSpindle"), BottomBracket);
+	LeftPedalAxle = MakePoint(this, TEXT("LeftPedalAxle"), CrankSpindle);
+	RightPedalAxle = MakePoint(this, TEXT("RightPedalAxle"), CrankSpindle);
 
 	// Our air shock, made of the engine's cylinder (and cube for the flat eyelet tabs): the head, reservoir, adjusters
 	// and gold body ride on the shock axis, the air can on the lower eye, so the can slides up over the gold as the eyes
@@ -520,20 +535,42 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 	{
 		// Bars sway 20 degrees each way every 8 s; the fork works through its travel every 4 s and the rear every 6 s.
 		TestMotionTime += DeltaSeconds;
+		// The cranks follow however far the rear wheel's test spin turned it, slower by the gear ratio.
+		if (const ARidgeWheel* Wheel = GetRearWheel())
+		{
+			const float Spin = Wheel->GetSpinAngle();
+			if (LastRearSpinAngle >= 0.f)
+			{
+				TestCrankAngle = FMath::Fmod(TestCrankAngle + FMath::UnwindDegrees(Spin - LastRearSpinAngle) / GetGearRatio() + 360.f, 360.f);
+			}
+			LastRearSpinAngle = Spin;
+		}
 		ApplyPose(
 			20.f * FMath::Sin(TestMotionTime * 2.f * PI / 8.f),
 			0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 4.f),
-			0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 6.f));
+			0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 6.f),
+			TestCrankAngle);
+	}
+	else
+	{
+		LastRearSpinAngle = -1.f;
 	}
 }
 
 void ARidgeBikeAssembly::UpdatePose()
 {
-	ApplyPose(SteerAngle, ForkCompression, RearCompression);
+	ApplyPose(SteerAngle, ForkCompression, RearCompression, CrankAngle);
 }
 
-void ARidgeBikeAssembly::ApplyPose(float Steer, float Compression, float Rear)
+void ARidgeBikeAssembly::ApplyPose(float Steer, float Compression, float Rear, float Crank)
 {
+	// Pedalling forward sends the top of the chainring forward, like the wheel rolling forward: a negative pitch. The
+	// pedals turn back by the same amount on their own axles, so they stay level whatever the cranks do.
+	CurrentCrankAngle = Crank;
+	CrankSpindle->SetRelativeRotation(FRotator(-Crank, 0.f, 0.f));
+	LeftPedalAxle->SetRelativeRotation(FRotator(Crank, 0.f, 0.f));
+	RightPedalAxle->SetRelativeRotation(FRotator(Crank, 0.f, 0.f));
+
 	// Turning is a spin about the steering axis, which is HeadAxis's Z.
 	SteeringPivot->SetRelativeRotation(FRotator(0.f, FMath::Clamp(Steer, -60.f, 60.f), 0.f));
 	// Compressing slides the lowers (and the front wheel with them) up the fork, which is parallel to the steering axis.
@@ -706,6 +743,11 @@ void ARidgeBikeAssembly::PlacePivots()
 	RearWheel->SetRelativeLocationAndRotation(Scaled(RearAxleLocation) - Scaled(LowerLinkRearPivot), FRotator::ZeroRotator);
 
 	ShockMountFrame->SetRelativeLocation(Scaled(ShockFrameMountLocation));
+
+	// With the cranks at 0 the right arm points straight forward and the left straight back.
+	CrankSpindle->SetRelativeLocation(FVector::ZeroVector);
+	RightPedalAxle->SetRelativeLocation(FVector(CrankLength, 0.f, 0.f));
+	LeftPedalAxle->SetRelativeLocation(FVector(-CrankLength, 0.f, 0.f));
 }
 
 void ARidgeBikeAssembly::PrepareWheels()
@@ -850,6 +892,9 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 			case EGroup::ForkSlider: Parent = ForkSlider;    Rest = FTransform(FVector(ForkOffset * FrameScale, 0.f, 0.f)) * AxisRest; break;
 			case EGroup::ShockBody:  Parent = ShockAxis;     Rest = ShockRest; break;
 			case EGroup::ShockLower: Parent = ShockLowerEye; Rest = FTransform(FVector(ShockRestLength, 0.f, 0.f)) * ShockRest; break;
+			case EGroup::Crank:      Parent = CrankSpindle;  break;
+			case EGroup::LeftPedal:  Parent = LeftPedalAxle;  Rest = FTransform(FVector(-CrankLength, 0.f, 0.f)); break;
+			case EGroup::RightPedal: Parent = RightPedalAxle; Rest = FTransform(FVector(CrankLength, 0.f, 0.f)); break;
 			default: break;
 			}
 

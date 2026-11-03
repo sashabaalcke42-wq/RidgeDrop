@@ -325,6 +325,102 @@ bool FRidgeAssemblyTestMotionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyCranksTest, "RidgeDrop.Assembly.CranksTurnAndPedalsStayLevel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyCranksTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	const FVector BB = Bike->GetActorLocation();
+	auto Offset = [&BB](const USceneComponent* Point) { return Point->GetComponentLocation() - BB; };
+
+	// At 0 the right crank points straight forward and the left straight back, both 165 mm long.
+	TestTrue(TEXT("Right pedal axle 16.5 cm in front of the bottom bracket"), Offset(Bike->GetRightPedalAxle()).Equals(FVector(16.5f, 0.f, 0.f), 0.01f));
+	TestTrue(TEXT("Left pedal axle 16.5 cm behind it"), Offset(Bike->GetLeftPedalAxle()).Equals(FVector(-16.5f, 0.f, 0.f), 0.01f));
+
+	// The model's arms and chainring turn on the spindle, each pedal on its own axle.
+	TArray<const UStaticMeshComponent*> RightPedalParts;
+	int32 OnSpindle = 0;
+	int32 OnLeftPedal = 0;
+	for (const UStaticMeshComponent* Part : Bike->GetReferenceParts())
+	{
+		OnSpindle += Part->GetAttachParent() == Bike->GetCrankSpindle();
+		OnLeftPedal += Part->GetAttachParent() == Bike->GetLeftPedalAxle();
+		if (Part->GetAttachParent() == Bike->GetRightPedalAxle())
+		{
+			RightPedalParts.Add(Part);
+		}
+	}
+	if (Bike->HasReferenceModel())
+	{
+		AddInfo(FString::Printf(TEXT("%d parts on the crank spindle, %d on the left pedal, %d on the right pedal"), OnSpindle, OnLeftPedal, RightPedalParts.Num()));
+		TestTrue(TEXT("Crank arms, spindle and chainring turn on the spindle"), OnSpindle >= 6);
+		TestTrue(TEXT("The left pedal is on its own axle"), OnLeftPedal >= 2);
+		TestTrue(TEXT("The right pedal is on its own axle"), RightPedalParts.Num() >= 2);
+	}
+	TArray<FQuat> PedalRest;
+	for (const UStaticMeshComponent* Part : RightPedalParts)
+	{
+		PedalRest.Add(Part->GetComponentQuat());
+	}
+
+	// Pedalling forward: a quarter turn puts the right pedal at the bottom and the left at the top; half a turn swaps
+	// them front to back. The pedals never tip, and both stay 165 mm from the bottom bracket.
+	struct FCase { float Angle; FVector Right; };
+	for (const FCase& Case : { FCase{ 90.f, FVector(0.f, 0.f, -16.5f) }, FCase{ 180.f, FVector(-16.5f, 0.f, 0.f) }, FCase{ 300.f, FVector(8.25f, 0.f, 14.29f) } })
+	{
+		Bike->CrankAngle = Case.Angle;
+		Bike->UpdatePose();
+		const FVector Right = Offset(Bike->GetRightPedalAxle());
+		const FVector Left = Offset(Bike->GetLeftPedalAxle());
+		AddInfo(FString::Printf(TEXT("Cranks at %.0f deg: right pedal (%.1f, %.1f), left pedal (%.1f, %.1f) cm"), Case.Angle, Right.X, Right.Z, Left.X, Left.Z));
+		TestTrue(FString::Printf(TEXT("Right pedal in place at %.0f deg"), Case.Angle), Right.Equals(Case.Right, 0.05f));
+		TestTrue(FString::Printf(TEXT("Left pedal opposite at %.0f deg"), Case.Angle), Left.Equals(-Case.Right, 0.05f));
+		for (const USceneComponent* Axle : { Bike->GetLeftPedalAxle(), Bike->GetRightPedalAxle() })
+		{
+			TestTrue(FString::Printf(TEXT("Pedal level at %.0f deg"), Case.Angle), Axle->GetComponentQuat().Equals(FQuat::Identity, 1e-3f));
+		}
+		for (int32 Index = 0; Index < RightPedalParts.Num(); ++Index)
+		{
+			TestTrue(FString::Printf(TEXT("Pedal body keeps its angle at %.0f deg"), Case.Angle), RightPedalParts[Index]->GetComponentQuat().Equals(PedalRest[Index], 1e-3f));
+		}
+	}
+
+	// Test motion: the cranks follow the rear wheel's spin, slower by the gear ratio (36 / 13 teeth).
+	Bike->CrankAngle = 0.f;
+	Bike->UpdatePose();
+	ARidgeWheel* Rear = Bike->GetRearWheel();
+	if (!TestNotNull(TEXT("Bike has a rear wheel"), Rear))
+	{
+		return false;
+	}
+	Rear->bTestSpin = true;
+	Bike->bTestMotion = true;
+	Bike->Tick(0.f);
+	const float WheelStart = Rear->GetSpinAngle();
+	float WheelTurned = 0.f;
+	float Last = WheelStart;
+	for (int32 Step = 0; Step < 10; ++Step)
+	{
+		Rear->Tick(0.05f);
+		Bike->Tick(0.05f);
+		WheelTurned += FMath::UnwindDegrees(Rear->GetSpinAngle() - Last);
+		Last = Rear->GetSpinAngle();
+	}
+	const float Expected = WheelTurned * 13.f / 36.f;
+	AddInfo(FString::Printf(TEXT("Gear ratio %.2f: wheel turned %.0f deg, cranks %.1f deg (expected %.1f)"), Bike->GetGearRatio(), WheelTurned, Bike->GetCurrentCrankAngle(), Expected));
+	TestTrue(TEXT("Gear ratio is 36 / 13"), FMath::IsNearlyEqual(Bike->GetGearRatio(), 36.f / 13.f, 1e-4f));
+	TestTrue(TEXT("The wheel turned during the test"), WheelTurned > 100.f);
+	TestTrue(TEXT("Test motion turns the cranks by the wheel's turn over the gear ratio"), FMath::IsNearlyEqual(Bike->GetCurrentCrankAngle(), Expected, 0.5f));
+	TestTrue(TEXT("Test motion leaves the crank setting alone"), Bike->CrankAngle == 0.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyReferencePartsTest, "RidgeDrop.Assembly.ReferencePartsRideOnThePivots",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
@@ -409,8 +505,10 @@ bool FRidgeAssemblyReferencePartsTest::RunTest(const FString& Parameters)
 	}
 	Pose(*Bike, 30.f, 0.7f);
 	Bike->RearCompression = 0.8f;
+	Bike->CrankAngle = 130.f;
 	Bike->UpdatePose();
 	Bike->RearCompression = 0.f;
+	Bike->CrankAngle = 0.f;
 	Pose(*Bike, 0.f, 0.f);
 	bool bBack = true;
 	for (int32 Index = 0; Index < Parts.Num(); ++Index)

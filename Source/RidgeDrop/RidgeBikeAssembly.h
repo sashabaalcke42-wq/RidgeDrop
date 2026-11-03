@@ -35,6 +35,8 @@ enum class ERidgeShockType : uint8
  *   LowerLink, UpperLink    the two short links; the rear triangle (Swingarm) hangs between them (RearCompression)
  *   ShockAxis/ShockLowerEye the shock body aims at the lower link; its lower eye slides and the spring squashes
  *                           (coil), or the air can slides up over the gold damper body (air)
+ *   CrankSpindle            turns the crank arms and chainring about the bottom bracket (CrankAngle)
+ *   Left/RightPedalAxle     at the end of each crank arm, turned back the other way so the pedals stay level
  */
 UCLASS()
 class RIDGEDROP_API ARidgeBikeAssembly : public AActor
@@ -104,6 +106,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "15", ClampMax = "19"))
 	float CrankLength = 16.5f;
 
+	// --- Drivetrain (Bike step B6). ---
+
+	/** Teeth on the chainring. A DH bike runs one ring, usually 34 to 38 teeth. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Drivetrain", meta = (ClampMin = "28", ClampMax = "40"))
+	int32 ChainringTeeth = 36;
+
+	/** Teeth on the rear cog the chain is on (a DH cassette runs 11 to 25 teeth over 7 cogs). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Drivetrain", meta = (ClampMin = "10", ClampMax = "25"))
+	int32 RearCogTeeth = 13;
+
+	/** Rear wheel turns per crank turn: chainring teeth over cog teeth. */
+	UFUNCTION(BlueprintPure, Category = "Drivetrain")
+	float GetGearRatio() const { return static_cast<float>(ChainringTeeth) / FMath::Max(RearCogTeeth, 1); }
+
 	// --- Linkage (cm, from the bottom bracket: X forward, Z up). Measured from the reference model's bolt holes. ---
 
 	/** Rear wheel travel at full compression, measured straight up. */
@@ -170,13 +186,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pose", meta = (ClampMin = "0", ClampMax = "1"))
 	float RearCompression = 0.f;
 
-	/** In Play, gently turn the bars and work both ends of the suspension so every pivot can be seen moving. */
+	/**
+	 * Crank turn in degrees, from the right crank pointing straight forward. Positive pedals forward. The pedals turn
+	 * the other way on their own axles, so they stay level.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pose", meta = (ClampMin = "0", ClampMax = "360"))
+	float CrankAngle = 0.f;
+
+	/**
+	 * In Play, gently turn the bars and work both ends of the suspension so every pivot can be seen moving. The cranks
+	 * turn with the rear wheel's test spin, slower by the gear ratio, as if the rider were pedalling it.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pose")
 	bool bTestMotion = true;
 
-	/** Moves the steering, fork, rear linkage and shock to SteerAngle, ForkCompression and RearCompression. */
+	/** Moves the steering, fork, rear linkage, shock and cranks to SteerAngle, ForkCompression, RearCompression and CrankAngle. */
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	void UpdatePose();
+
+	/** Where the cranks are turned to right now (degrees), including the test motion's turning. */
+	UFUNCTION(BlueprintPure, Category = "Pose")
+	float GetCurrentCrankAngle() const { return CurrentCrankAngle; }
 
 	/** Shock length eye to eye right now (cm). */
 	UFUNCTION(BlueprintPure, Category = "Pose")
@@ -197,6 +227,11 @@ public:
 	USceneComponent* GetShockMountLink() const { return ShockMountLink; }
 	USceneComponent* GetShockAxis() const { return ShockAxis; }
 	USceneComponent* GetShockLowerEye() const { return ShockLowerEye; }
+
+	/** The crank spindle (turns about the bottom bracket, with the arms and chainring) and each pedal's own axle on it. */
+	USceneComponent* GetCrankSpindle() const { return CrankSpindle; }
+	USceneComponent* GetLeftPedalAxle() const { return LeftPedalAxle; }
+	USceneComponent* GetRightPedalAxle() const { return RightPedalAxle; }
 
 	/** The two joints between the links and the rear triangle, as seen from each side. They must always meet. */
 	USceneComponent* GetLowerLinkRearEnd() const { return LowerLinkRearEnd; }
@@ -257,7 +292,7 @@ private:
 	void MakePaints();
 	void BuildReferenceParts();
 	void BuildSpring(UStaticMesh* SpringMesh, const FTransform& ShockRest);
-	void ApplyPose(float Steer, float Compression, float Rear);
+	void ApplyPose(float Steer, float Compression, float Rear, float Crank);
 	void AimShock();
 	void BuildAirShock();
 	void ShowShockType();
@@ -289,6 +324,9 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockAxis;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockLowerEye;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> SpringBase;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> CrankSpindle;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> LeftPedalAxle;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> RightPedalAxle;
 
 	// Our "X2-style air" shock (B5), built from the engine's cylinder: frame-end parts, then lower-eye parts.
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirTopEye;
@@ -349,4 +387,9 @@ private:
 	float LowerLinkFullAngle = 0.f;
 
 	float TestMotionTime = 0.f;
+
+	/** The crank angle last applied, and in test motion the rear wheel angle last seen (to follow its turning). */
+	float CurrentCrankAngle = 0.f;
+	float TestCrankAngle = 0.f;
+	float LastRearSpinAngle = -1.f;
 };
