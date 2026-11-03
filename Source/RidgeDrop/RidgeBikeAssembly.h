@@ -219,7 +219,7 @@ public:
 
 	/**
 	 * Our air shock's parts. On the frame end: eyelet, head, piggyback reservoir, adjusters and the gold damper body
-	 * (GetAirStanchion). On the lower eye: the air can (GetAirCan) with its valve, the taper and the lower eyelet.
+	 * (GetAirStanchion). On the lower eye: the air can (GetAirCan) with its valve, the lower section, neck and eyelet.
 	 */
 	UStaticMeshComponent* GetAirCan() const { return AirCan; }
 	UStaticMeshComponent* GetAirCanLip() const { return AirCanLip; }
@@ -292,11 +292,12 @@ private:
 
 	// Our "X2-style air" shock (B5), built from the engine's cylinder: frame-end parts, then lower-eye parts.
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirTopEye;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirTopTab;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirTopBushing;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirHead;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirReservoirBridge;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirRedTower;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirReservoir;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirClimbLever;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirBlueTower;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirBlueKnob;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirBlueKnobBolt;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirRedKnob;
@@ -308,8 +309,9 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirValveCap;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirTaper;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirTaperStep;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirLowerKnob;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirValvePad;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirLowerEye;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirLowerTab;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirLowerBushing;
 
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UChildActorComponent> FrontWheel;

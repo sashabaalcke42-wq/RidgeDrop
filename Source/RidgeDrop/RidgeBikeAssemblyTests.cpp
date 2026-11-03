@@ -560,7 +560,7 @@ bool FRidgeAssemblyShockSwitchTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("The bike starts with the coil shock"), Bike->ShockType, ERidgeShockType::Coil);
 	TestTrue(TEXT("The model's shock body and lower eye are found"), Bike->GetCoilShockParts().Num() >= 2);
-	TestEqual(TEXT("All twenty air shock parts are there"), Bike->GetAirShockParts().Num(), 20);
+	TestEqual(TEXT("All 22 air shock parts are there"), Bike->GetAirShockParts().Num(), 22);
 
 	auto Check = [this, Bike](const TCHAR* When, bool bAir)
 	{
@@ -693,6 +693,15 @@ bool FRidgeAssemblyAirShockTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The gold fits inside the can"), GoldDiameter < TubeDiameter(*Bike->GetAirCanLip()));
 	TestTrue(TEXT("The reservoir runs alongside the body"), ReservoirParallel > 0.9999f);
 	TestTrue(TEXT("The can slides past the reservoir without touching it"), ReservoirGap > 0.f || LipTopFull > Rest.ReservoirBottom);
+	// As on the reference: the reservoir sits in the eyelets' plane (beside the body, not out to the side of the bike).
+	FVector ReservoirA, ReservoirB;
+	TubeEnds(*Bike->GetAirReservoir(), ReservoirA, ReservoirB);
+	const FVector Top = Bike->GetShockMountFrame()->GetComponentLocation();
+	const FVector Across = Bike->GetActorRightVector();
+	TestTrue(TEXT("The reservoir is in the eyelets' plane"), FMath::Abs(FVector::DotProduct(ReservoirA - Top, Across)) < 0.01f
+		&& FMath::Abs(FVector::DotProduct(ReservoirB - Top, Across)) < 0.01f);
+	TestTrue(TEXT("The reservoir stands well off the body"), ReservoirDistance > 4.f);
+	TestTrue(TEXT("The gold is about half the can's width"), GoldDiameter > 0.4f * CanDiameter && GoldDiameter < 0.6f * CanDiameter);
 	return true;
 }
 
@@ -773,10 +782,10 @@ bool FRidgeAssemblyPlayShockTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The air shock shows in Play"), AllShowing(Bike->GetAirShockParts()));
 		TestTrue(TEXT("The coil shock and spring are hidden in Play"), NoneShowing(Bike->GetCoilShockParts()) && !Bike->GetSpring()->IsVisible());
 		TestTrue(TEXT("Test motion works the air shock in Play"), Bike->GetShockLength() < 24.6f);
-		// The can follows the lower eye in Play too (its bottom sits on the 3.2 cm taper).
+		// The can follows the lower eye in Play too (its bottom sits on the 5.5 cm lower section and neck).
 		float CanTop, CanBottom;
 		TubeSpan(*Bike, *Bike->GetAirCan(), CanTop, CanBottom);
-		TestTrue(TEXT("The can stays on the lower eye in Play"), FMath::IsNearlyEqual(Bike->GetShockLength() - CanBottom, 3.2f, 0.01f));
+		TestTrue(TEXT("The can stays on the lower eye in Play"), FMath::IsNearlyEqual(Bike->GetShockLength() - CanBottom, 5.5f, 0.01f));
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
