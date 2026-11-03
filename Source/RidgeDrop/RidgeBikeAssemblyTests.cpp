@@ -560,7 +560,7 @@ bool FRidgeAssemblyShockSwitchTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("The bike starts with the coil shock"), Bike->ShockType, ERidgeShockType::Coil);
 	TestTrue(TEXT("The model's shock body and lower eye are found"), Bike->GetCoilShockParts().Num() >= 2);
-	TestEqual(TEXT("All nine air shock parts are there"), Bike->GetAirShockParts().Num(), 9);
+	TestEqual(TEXT("All twenty air shock parts are there"), Bike->GetAirShockParts().Num(), 20);
 
 	auto Check = [this, Bike](const TCHAR* When, bool bAir)
 	{
@@ -587,6 +587,45 @@ bool FRidgeAssemblyShockSwitchTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace RidgeBikeAssemblyTest
+{
+	/** A tube's diameter (the cylinder's width times its scale). */
+	float TubeDiameter(const UStaticMeshComponent& Tube)
+	{
+		return Tube.GetStaticMesh()->GetBoundingBox().GetSize().X * Tube.GetComponentScale().X;
+	}
+
+	/** How far a tube's axis is from the shock's eye-to-eye line, and how parallel to it it lies (1 = parallel). */
+	void TubeFromShockAxis(const ARidgeBikeAssembly& Bike, const UStaticMeshComponent& Tube, float& OutDistance, float& OutParallel)
+	{
+		const FVector Top = Bike.GetShockMountFrame()->GetComponentLocation();
+		const FVector Axis = (Bike.GetShockMountLink()->GetComponentLocation() - Top).GetSafeNormal();
+		FVector A, B;
+		TubeEnds(Tube, A, B);
+		const FVector FromTop = A - Top;
+		OutDistance = (FromTop - FVector::DotProduct(FromTop, Axis) * Axis).Size();
+		OutParallel = FMath::Abs(FVector::DotProduct((A - B).GetSafeNormal(), Axis));
+	}
+
+	/** Where the air shock's moving parts are, measured along the shock from its top eye. */
+	struct FAirShockSpans
+	{
+		float GoldTop = 0.f, GoldBottom = 0.f, CanTop = 0.f, CanBottom = 0.f, LipTop = 0.f, HeadBottom = 0.f, ReservoirBottom = 0.f;
+	};
+
+	FAirShockSpans MeasureAirShock(const ARidgeBikeAssembly& Bike)
+	{
+		FAirShockSpans S;
+		float Unused;
+		TubeSpan(Bike, *Bike.GetAirStanchion(), S.GoldTop, S.GoldBottom);
+		TubeSpan(Bike, *Bike.GetAirCan(), S.CanTop, S.CanBottom);
+		TubeSpan(Bike, *Bike.GetAirCanLip(), S.LipTop, Unused);
+		TubeSpan(Bike, *Bike.GetAirHead(), Unused, S.HeadBottom);
+		TubeSpan(Bike, *Bike.GetAirReservoir(), Unused, S.ReservoirBottom);
+		return S;
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyAirShockTest, "RidgeDrop.Assembly.AirShockCompresses",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
@@ -594,56 +633,66 @@ bool FRidgeAssemblyAirShockTest::RunTest(const FString& Parameters)
 {
 	FScratchWorld Scratch;
 	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
-	if (!TestNotNull(TEXT("Bike spawned"), Bike) || !TestNotNull(TEXT("Air can"), Bike->GetAirCan()) || !TestNotNull(TEXT("Stanchion"), Bike->GetAirStanchion()))
+	if (!TestNotNull(TEXT("Bike spawned"), Bike) || !TestNotNull(TEXT("Air can"), Bike->GetAirCan()) || !TestNotNull(TEXT("Can lip"), Bike->GetAirCanLip())
+		|| !TestNotNull(TEXT("Gold body"), Bike->GetAirStanchion()) || !TestNotNull(TEXT("Head"), Bike->GetAirHead()) || !TestNotNull(TEXT("Reservoir"), Bike->GetAirReservoir()))
 	{
 		return false;
 	}
 	Bike->SetShockType(ERidgeShockType::Air);
 
-	// Through the whole travel: the can stays fixed to the top eye and the stanchion to the lower eye, both lie along
-	// the eye-to-eye line, the stanchion always reaches up inside the can without coming out of the head above it,
-	// and the stanchion showing below the can shrinks exactly as much as the shock does.
+	// Through the whole travel: the head, reservoir and gold body stay fixed to the top eye and the can to the lower
+	// eye, the gold lies along the eye-to-eye line, the gold always reaches inside the can without poking out of its
+	// bottom, the gold showing between the head and the can shrinks exactly as much as the shock does, and the can
+	// slides past the reservoir without touching it.
 	const float ShockRest = Bike->GetShockLength();
-	float CanTopRest = 0.f, CanBottomRest = 0.f, StanchionTopRest = 0.f, StanchionBottomRest = 0.f;
-	TubeSpan(*Bike, *Bike->GetAirCan(), CanTopRest, CanBottomRest);
-	TubeSpan(*Bike, *Bike->GetAirStanchion(), StanchionTopRest, StanchionBottomRest);
-	const float ShowingRest = StanchionBottomRest - CanBottomRest;
+	const FAirShockSpans Rest = MeasureAirShock(*Bike);
+	const float ShowingRest = Rest.LipTop - Rest.HeadBottom;
 	float ShowingFull = ShowingRest;
+	float LipTopFull = Rest.LipTop;
 	float WorstDrift = 0.f;
 	float WorstAxis = 0.f;
 	float LeastInside = TNumericLimits<float>::Max();
-	float HighestTop = TNumericLimits<float>::Max();
+	float LeastBelow = TNumericLimits<float>::Max();
 	for (int32 Step = 0; Step <= 10; ++Step)
 	{
 		Bike->RearCompression = Step / 10.f;
 		Bike->UpdatePose();
-		float CanTop, CanBottom, StanchionTop, StanchionBottom;
-		TubeSpan(*Bike, *Bike->GetAirCan(), CanTop, CanBottom);
-		TubeSpan(*Bike, *Bike->GetAirStanchion(), StanchionTop, StanchionBottom);
-		ShowingFull = StanchionBottom - CanBottom;
-		// The can's ends keep their distance from the top eye, the stanchion's bottom its distance from the lower eye.
-		WorstDrift = FMath::Max(WorstDrift, FMath::Abs(CanTop - CanTopRest) + FMath::Abs(CanBottom - CanBottomRest));
-		WorstDrift = FMath::Max(WorstDrift, FMath::Abs((Bike->GetShockLength() - StanchionBottom) - (ShockRest - StanchionBottomRest)));
-		LeastInside = FMath::Min(LeastInside, CanBottom - StanchionTop);
-		HighestTop = FMath::Min(HighestTop, StanchionTop);
+		const FAirShockSpans Now = MeasureAirShock(*Bike);
+		const float Length = Bike->GetShockLength();
+		ShowingFull = Now.LipTop - Now.HeadBottom;
+		LipTopFull = Now.LipTop;
+		WorstDrift = FMath::Max(WorstDrift, FMath::Abs(Now.GoldTop - Rest.GoldTop) + FMath::Abs(Now.GoldBottom - Rest.GoldBottom)
+			+ FMath::Abs(Now.HeadBottom - Rest.HeadBottom) + FMath::Abs(Now.ReservoirBottom - Rest.ReservoirBottom));
+		WorstDrift = FMath::Max(WorstDrift, FMath::Abs((Length - Now.CanBottom) - (ShockRest - Rest.CanBottom))
+			+ FMath::Abs((Length - Now.LipTop) - (ShockRest - Rest.LipTop)));
+		LeastInside = FMath::Min(LeastInside, Now.GoldBottom - Now.LipTop);
+		LeastBelow = FMath::Min(LeastBelow, Now.CanBottom - Now.GoldBottom);
 
-		FVector A, B;
-		TubeEnds(*Bike->GetAirStanchion(), A, B);
-		const FVector ShockAxis = (Bike->GetShockMountLink()->GetComponentLocation() - Bike->GetShockMountFrame()->GetComponentLocation()).GetSafeNormal();
-		WorstAxis = FMath::Max(WorstAxis, 1.f - FMath::Abs(FVector::DotProduct((A - B).GetSafeNormal(), ShockAxis)));
+		float Distance, Parallel;
+		TubeFromShockAxis(*Bike, *Bike->GetAirStanchion(), Distance, Parallel);
+		WorstAxis = FMath::Max(WorstAxis, FMath::Max(Distance, 1.f - Parallel));
 	}
 	const float ShockFull = Bike->GetShockLength();
-	AddInfo(FString::Printf(TEXT("Shock %.2f -> %.2f cm (stroke %.2f); stanchion showing %.2f -> %.2f cm; least inside the can %.2f cm; top of stanchion at least %.2f cm from the top eye; drift %.4f"),
-		ShockRest, ShockFull, ShockRest - ShockFull, ShowingRest, ShowingFull, LeastInside, HighestTop, WorstDrift));
+
+	float ReservoirDistance, ReservoirParallel;
+	TubeFromShockAxis(*Bike, *Bike->GetAirReservoir(), ReservoirDistance, ReservoirParallel);
+	const float CanDiameter = TubeDiameter(*Bike->GetAirCan());
+	const float GoldDiameter = TubeDiameter(*Bike->GetAirStanchion());
+	const float ReservoirGap = ReservoirDistance - 0.5f * TubeDiameter(*Bike->GetAirReservoir()) - 0.5f * CanDiameter;
+
+	AddInfo(FString::Printf(TEXT("Shock %.2f -> %.2f cm (stroke %.2f); gold showing %.2f -> %.2f cm; gold at least %.2f cm inside the can and %.2f cm above its bottom; can %.1f cm wide, gold %.1f cm; reservoir %.2f cm from the axis, %.2f cm clear of the can; drift %.4f"),
+		ShockRest, ShockFull, ShockRest - ShockFull, ShowingRest, ShowingFull, LeastInside, LeastBelow, CanDiameter, GoldDiameter, ReservoirDistance, ReservoirGap, WorstDrift));
 	// The linkage measured from the reference model gives a 4.6 cm stroke for 20.8 cm of wheel travel.
 	TestTrue(TEXT("The shock gets shorter through the travel (a stroke of 3-9 cm)"), ShockRest - ShockFull > 3.f && ShockRest - ShockFull < 9.f);
-	TestTrue(TEXT("The can and stanchion stay on their eyes"), WorstDrift < 0.01f);
-	TestTrue(TEXT("The stanchion lies along the shock"), WorstAxis < 1e-4f);
-	TestTrue(TEXT("The stanchion slides in by exactly the stroke"), FMath::IsNearlyEqual(ShowingRest - ShowingFull, ShockRest - ShockFull, 0.01f));
-	TestTrue(TEXT("The stanchion always reaches at least 1 cm inside the can"), LeastInside >= 1.f);
-	TestTrue(TEXT("Some stanchion still shows at full travel (it does not bottom out on the seal)"), ShowingFull > 0.f);
-	// Above the can is the damper head (from 0.8 cm below the top eye), which hides the stanchion's top end.
-	TestTrue(TEXT("The stanchion never comes out above the damper head"), HighestTop >= 0.8f - 0.01f);
+	TestTrue(TEXT("The head, reservoir and gold stay on the top eye, the can on the lower eye"), WorstDrift < 0.01f);
+	TestTrue(TEXT("The gold body lies on the eye-to-eye line"), WorstAxis < 0.01f);
+	TestTrue(TEXT("The can slides over the gold by exactly the stroke"), FMath::IsNearlyEqual(ShowingRest - ShowingFull, ShockRest - ShockFull, 0.01f));
+	TestTrue(TEXT("The gold always reaches at least 1 cm inside the can"), LeastInside >= 1.f);
+	TestTrue(TEXT("The gold never pokes out of the bottom of the can"), LeastBelow > 0.f);
+	TestTrue(TEXT("Some gold still shows at full travel (the can does not hit the head)"), ShowingFull > 0.f);
+	TestTrue(TEXT("The gold fits inside the can"), GoldDiameter < TubeDiameter(*Bike->GetAirCanLip()));
+	TestTrue(TEXT("The reservoir runs alongside the body"), ReservoirParallel > 0.9999f);
+	TestTrue(TEXT("The can slides past the reservoir without touching it"), ReservoirGap > 0.f || LipTopFull > Rest.ReservoirBottom);
 	return true;
 }
 
@@ -724,10 +773,10 @@ bool FRidgeAssemblyPlayShockTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The air shock shows in Play"), AllShowing(Bike->GetAirShockParts()));
 		TestTrue(TEXT("The coil shock and spring are hidden in Play"), NoneShowing(Bike->GetCoilShockParts()) && !Bike->GetSpring()->IsVisible());
 		TestTrue(TEXT("Test motion works the air shock in Play"), Bike->GetShockLength() < 24.6f);
-		// The stanchion follows the lower eye in Play too.
-		float StanchionTop, StanchionBottom;
-		TubeSpan(*Bike, *Bike->GetAirStanchion(), StanchionTop, StanchionBottom);
-		TestTrue(TEXT("The stanchion stays on the lower eye in Play"), FMath::IsNearlyEqual(Bike->GetShockLength() - StanchionBottom, 3.4f, 0.01f));
+		// The can follows the lower eye in Play too (its bottom sits on the 3.2 cm taper).
+		float CanTop, CanBottom;
+		TubeSpan(*Bike, *Bike->GetAirCan(), CanTop, CanBottom);
+		TestTrue(TEXT("The can stays on the lower eye in Play"), FMath::IsNearlyEqual(Bike->GetShockLength() - CanBottom, 3.2f, 0.01f));
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());

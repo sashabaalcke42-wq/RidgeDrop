@@ -34,7 +34,7 @@ enum class ERidgeShockType : uint8
  *   ForkSlider              slides the fork lowers and front wheel up the fork (ForkCompression)
  *   LowerLink, UpperLink    the two short links; the rear triangle (Swingarm) hangs between them (RearCompression)
  *   ShockAxis/ShockLowerEye the shock body aims at the lower link; its lower eye slides and the spring squashes
- *                           (coil), or the stanchion slides into the air can (air)
+ *                           (coil), or the air can slides up over the gold damper body (air)
  */
 UCLASS()
 class RIDGEDROP_API ARidgeBikeAssembly : public AActor
@@ -138,7 +138,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Linkage")
 	FVector ShockFrameMountLocation = FVector(16.38f, 0.f, 22.81f);
 
-	/** Coil (the model's shock with its spring) or Air (our own air shock: an air can on the top eye, a stanchion on the lower eye sliding into it). */
+	/** Coil (the model's shock with its spring) or Air (our own "X2-style air" piggyback shock: head, reservoir and gold body on the frame eye, the air can on the lower eye sliding up over the gold). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shock")
 	ERidgeShockType ShockType = ERidgeShockType::Coil;
 
@@ -217,9 +217,15 @@ public:
 	void AttachWheelParts(ARidgeWheel* Wheel);
 	UProceduralMeshComponent* GetSpring() const { return Spring; }
 
-	/** Our air shock's parts: on the top eye (head, can, reservoir, eyelet) and on the lower eye (stanchion, cap, eyelet). */
+	/**
+	 * Our air shock's parts. On the frame end: eyelet, head, piggyback reservoir, adjusters and the gold damper body
+	 * (GetAirStanchion). On the lower eye: the air can (GetAirCan) with its valve, the taper and the lower eyelet.
+	 */
 	UStaticMeshComponent* GetAirCan() const { return AirCan; }
+	UStaticMeshComponent* GetAirCanLip() const { return AirCanLip; }
 	UStaticMeshComponent* GetAirStanchion() const { return AirStanchion; }
+	UStaticMeshComponent* GetAirReservoir() const { return AirReservoir; }
+	UStaticMeshComponent* GetAirHead() const { return AirHead; }
 	TArray<UStaticMeshComponent*> GetAirShockParts() const;
 
 	/** The reference model's coil shock parts (body and lower eye; the spring is GetSpring). */
@@ -284,16 +290,27 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockLowerEye;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> SpringBase;
 
-	// Our air shock (B5), built from the engine's cylinder.
+	// Our "X2-style air" shock (B5), built from the engine's cylinder: frame-end parts, then lower-eye parts.
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirTopEye;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirTopBushing;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirHead;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirCan;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirCanSeal;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirReservoir;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirReservoirBridge;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirReservoir;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirClimbLever;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirBlueKnob;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirBlueKnobBolt;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirRedKnob;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirStanchion;
-	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirLowerCap;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirORing;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirCan;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirCanLip;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirValve;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirValveCap;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirTaper;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirTaperStep;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirLowerKnob;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirLowerEye;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Shock") TObjectPtr<UStaticMeshComponent> AirLowerBushing;
 
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UChildActorComponent> FrontWheel;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<UChildActorComponent> RearWheel;
@@ -314,6 +331,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> TyreMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> MetalMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> StanchionGoldMaterial;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> AnodisedBlueMaterial;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> AnodisedRedMaterial;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> BrassMaterial;
 
 	/** The spring copy along the shock axis: where its top sits, its length at rest, and the gap below it to the lower eye. */
 	float SpringTopOffset = 0.f;

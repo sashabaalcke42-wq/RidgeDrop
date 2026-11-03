@@ -24,29 +24,47 @@ namespace RidgeBikeAssembly
 	const FLinearColor SpringColour(1.f, 0.85f, 0.f);
 	const FLinearColor TyreColour(0.015f, 0.015f, 0.015f);
 	const FLinearColor MetalColour(0.6f, 0.6f, 0.62f);
-	const FLinearColor StanchionGoldColour(0.8f, 0.55f, 0.18f);
+	// Kashima-style bronze gold, anodised blue and red, and brass bushings.
+	const FLinearColor StanchionGoldColour(0.62f, 0.32f, 0.09f);
+	const FLinearColor AnodisedBlueColour(0.02f, 0.25f, 0.85f);
+	const FLinearColor AnodisedRedColour(0.75f, 0.03f, 0.03f);
+	const FLinearColor BrassColour(0.78f, 0.6f, 0.25f);
 
-	// Our air shock (cm along the shock, from its top eye). A trunnion-free 250 x 75 style shock: eyelets, a damper head
-	// with a piggyback reservoir, a silver air can, and a gold-coated stanchion that slides up into the can.
-	constexpr float AirEyeDiameter = 2.6f;
+	// Our "X2-style air" shock, modelled from photos of a piggyback air shock (no logos or text). In cm along the shock
+	// from its top eye; scaled so its 250 mm eye-to-eye matches the bike's shock. The frame end carries the head, the
+	// sideways piggyback reservoir and the adjusters, with the gold damper body coming out of it; the lower end carries
+	// the big black air can, which slides up over the gold body as the rear compresses.
+	constexpr float AirEyeDiameter = 3.0f;
 	constexpr float AirEyeWidth = 2.2f;
-	constexpr float AirHeadStart = 0.8f;
-	constexpr float AirHeadEnd = 5.2f;
-	constexpr float AirHeadDiameter = 4.4f;
-	constexpr float AirCanStart = 4.6f;
-	constexpr float AirCanDiameter = 5.0f;
-	constexpr float AirSealLength = 0.6f;
-	constexpr float AirSealDiameter = 5.4f;
-	constexpr float AirStanchionDiameter = 3.4f;
-	constexpr float AirCapLength = 3.4f;
-	constexpr float AirCapDiameter = 4.0f;
-	// Stanchion left showing between the seal and the lower cap at full travel, and how far it stays inside the can at rest.
+	constexpr float AirBushingDiameter = 2.2f;
+	constexpr float AirBushingWidth = 2.5f;
+	constexpr float AirHeadStart = 1.2f;
+	constexpr float AirHeadEnd = 6.0f;
+	constexpr float AirHeadDiameter = 4.6f;
+	constexpr float AirStanchionDiameter = 3.8f;
+	// Gold showing below the head at rest (if the stroke leaves room), and the least left showing at full travel.
+	constexpr float AirGoldShowingAtRest = 6.0f;
 	constexpr float AirBottomOutGap = 0.5f;
-	constexpr float AirStanchionOverlap = 1.5f;
-	constexpr float AirReservoirDiameter = 3.2f;
-	constexpr float AirReservoirLength = 7.5f;
-	constexpr float AirReservoirOffset = 4.4f;
-	constexpr float AirBridgeDiameter = 2.0f;
+	constexpr float AirORingDiameter = 4.0f;
+	constexpr float AirORingLength = 0.25f;
+	constexpr float AirReservoirDiameter = 3.4f;
+	constexpr float AirReservoirStart = 2.0f;
+	constexpr float AirReservoirLength = 7.0f;
+	constexpr float AirReservoirOffset = 5.0f;
+	constexpr float AirBridgeDiameter = 2.8f;
+	constexpr float AirBlueKnobDiameter = 2.8f;
+	constexpr float AirRedKnobDiameter = 1.8f;
+	constexpr float AirKnobThickness = 0.9f;
+	constexpr float AirCanDiameter = 6.2f;
+	constexpr float AirLipDiameter = 5.6f;
+	constexpr float AirLipLength = 0.5f;
+	// Below the can: a stepped taper down to the lower eyelet.
+	constexpr float AirTaperLength = 3.2f;
+	constexpr float AirTaperDiameter = 4.5f;
+	constexpr float AirTaperStepLength = 1.4f;
+	constexpr float AirTaperStepDiameter = 3.4f;
+	constexpr float AirValveDiameter = 0.7f;
+	constexpr float AirValveLength = 1.4f;
 
 	// The reference model is in metres with +Y forward; imported, it is in cm with the bike facing -Y and its bottom
 	// bracket at (0, 18.47, -19.47). A quarter turn and a shift put it in frame space (bottom bracket at the origin).
@@ -182,10 +200,10 @@ namespace RidgeBikeAssembly
 	}
 
 	/**
-	 * Stretches a cylinder part into a tube of the given diameter between two points on its parent's X axis, shifted
-	 * sideways by Offset. Measured from the mesh's own bounds, so it works whatever size or pivot the cylinder has.
+	 * Stretches a cylinder part into a tube of the given diameter from point A to point B (in its parent's space).
+	 * Measured from the mesh's own bounds, so it works whatever size or pivot the cylinder has.
 	 */
-	void PlaceTube(UStaticMeshComponent* Part, float StartX, float EndX, float Diameter, const FVector& Offset = FVector::ZeroVector)
+	void PlaceTubeBetween(UStaticMeshComponent* Part, const FVector& A, const FVector& B, float Diameter)
 	{
 		const UStaticMesh* Mesh = Part ? Part->GetStaticMesh() : nullptr;
 		if (!Mesh)
@@ -194,27 +212,22 @@ namespace RidgeBikeAssembly
 		}
 		const FBox Bounds = Mesh->GetBoundingBox();
 		const FVector Size = Bounds.GetSize();
-		const FVector Scale(Diameter / Size.X, Diameter / Size.Y, FMath::Max(EndX - StartX, 0.01f) / Size.Z);
-		// A pitch of -90 lays the cylinder's Z (its length) along X.
-		const FRotator AlongX(-90.f, 0.f, 0.f);
-		const FVector Centre = FVector(0.5f * (StartX + EndX), 0.f, 0.f) + Offset;
-		Part->SetRelativeTransform(FTransform(AlongX, Centre - AlongX.RotateVector(Scale * Bounds.GetCenter()), Scale));
+		const FVector Scale(Diameter / Size.X, Diameter / Size.Y, FMath::Max(FVector::Dist(A, B), 0.01f) / Size.Z);
+		// The cylinder's length is its Z; turn that to point from A to B.
+		const FRotator Along = FRotationMatrix::MakeFromZ((B - A).GetSafeNormal()).Rotator();
+		Part->SetRelativeTransform(FTransform(Along, 0.5f * (A + B) - Along.RotateVector(Scale * Bounds.GetCenter()), Scale));
 	}
 
-	/** An eyelet: a short cylinder across the bike (along Y) at a point on its parent's X axis. */
-	void PlaceEyelet(UStaticMeshComponent* Part, float X)
+	/** A tube along its parent's X axis from StartX to EndX, shifted sideways by Offset. */
+	void PlaceTube(UStaticMeshComponent* Part, float StartX, float EndX, float Diameter, const FVector& Offset = FVector::ZeroVector)
 	{
-		const UStaticMesh* Mesh = Part ? Part->GetStaticMesh() : nullptr;
-		if (!Mesh)
-		{
-			return;
-		}
-		const FBox Bounds = Mesh->GetBoundingBox();
-		const FVector Size = Bounds.GetSize();
-		const FVector Scale(AirEyeDiameter / Size.X, AirEyeDiameter / Size.Y, AirEyeWidth / Size.Z);
-		// A roll of 90 lays the cylinder's Z across the bike.
-		const FRotator Across(0.f, 0.f, 90.f);
-		Part->SetRelativeTransform(FTransform(Across, FVector(X, 0.f, 0.f) - Across.RotateVector(Scale * Bounds.GetCenter()), Scale));
+		PlaceTubeBetween(Part, FVector(StartX, 0.f, 0.f) + Offset, FVector(EndX, 0.f, 0.f) + Offset, Diameter);
+	}
+
+	/** An eyelet or bushing: a short cylinder across the bike (along Y), centred on a point on its parent's X axis. */
+	void PlaceEyelet(UStaticMeshComponent* Part, float X, float Diameter = AirEyeDiameter, float Width = AirEyeWidth)
+	{
+		PlaceTubeBetween(Part, FVector(X, -0.5f * Width, 0.f), FVector(X, 0.5f * Width, 0.f), Diameter);
 	}
 }
 
@@ -258,8 +271,8 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	ShockLowerEye = MakePoint(this, TEXT("ShockLowerEye"), ShockAxis);
 	SpringBase = MakePoint(this, TEXT("SpringBase"), ShockAxis);
 
-	// Our air shock, made of the engine's cylinder: the can end rides on the shock body, the stanchion end on the lower
-	// eye, so the stanchion slides into the can as the eyes close up. Sized and placed in BuildAirShock.
+	// Our air shock, made of the engine's cylinder: the head, reservoir, adjusters and gold body ride on the shock axis,
+	// the air can on the lower eye, so the can slides up over the gold as the eyes close up. Sized in BuildAirShock.
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	auto MakeShockPart = [this](const TCHAR* Name, USceneComponent* Parent)
 	{
@@ -270,14 +283,25 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 		return Part;
 	};
 	AirTopEye = MakeShockPart(TEXT("AirTopEye"), ShockAxis);
+	AirTopBushing = MakeShockPart(TEXT("AirTopBushing"), ShockAxis);
 	AirHead = MakeShockPart(TEXT("AirHead"), ShockAxis);
-	AirCan = MakeShockPart(TEXT("AirCan"), ShockAxis);
-	AirCanSeal = MakeShockPart(TEXT("AirCanSeal"), ShockAxis);
-	AirReservoir = MakeShockPart(TEXT("AirReservoir"), ShockAxis);
 	AirReservoirBridge = MakeShockPart(TEXT("AirReservoirBridge"), ShockAxis);
-	AirStanchion = MakeShockPart(TEXT("AirStanchion"), ShockLowerEye);
-	AirLowerCap = MakeShockPart(TEXT("AirLowerCap"), ShockLowerEye);
+	AirReservoir = MakeShockPart(TEXT("AirReservoir"), ShockAxis);
+	AirClimbLever = MakeShockPart(TEXT("AirClimbLever"), ShockAxis);
+	AirBlueKnob = MakeShockPart(TEXT("AirBlueKnob"), ShockAxis);
+	AirBlueKnobBolt = MakeShockPart(TEXT("AirBlueKnobBolt"), ShockAxis);
+	AirRedKnob = MakeShockPart(TEXT("AirRedKnob"), ShockAxis);
+	AirStanchion = MakeShockPart(TEXT("AirStanchion"), ShockAxis);
+	AirORing = MakeShockPart(TEXT("AirORing"), ShockAxis);
+	AirCan = MakeShockPart(TEXT("AirCan"), ShockLowerEye);
+	AirCanLip = MakeShockPart(TEXT("AirCanLip"), ShockLowerEye);
+	AirValve = MakeShockPart(TEXT("AirValve"), ShockLowerEye);
+	AirValveCap = MakeShockPart(TEXT("AirValveCap"), ShockLowerEye);
+	AirTaper = MakeShockPart(TEXT("AirTaper"), ShockLowerEye);
+	AirTaperStep = MakeShockPart(TEXT("AirTaperStep"), ShockLowerEye);
+	AirLowerKnob = MakeShockPart(TEXT("AirLowerKnob"), ShockLowerEye);
 	AirLowerEye = MakeShockPart(TEXT("AirLowerEye"), ShockLowerEye);
+	AirLowerBushing = MakeShockPart(TEXT("AirLowerBushing"), ShockLowerEye);
 }
 
 void ARidgeBikeAssembly::OnConstruction(const FTransform& Transform)
@@ -357,8 +381,10 @@ void ARidgeBikeAssembly::ShowShockType()
 TArray<UStaticMeshComponent*> ARidgeBikeAssembly::GetAirShockParts() const
 {
 	TArray<UStaticMeshComponent*> Parts;
-	for (UStaticMeshComponent* Part : { AirTopEye.Get(), AirHead.Get(), AirCan.Get(), AirCanSeal.Get(), AirReservoir.Get(),
-		AirReservoirBridge.Get(), AirStanchion.Get(), AirLowerCap.Get(), AirLowerEye.Get() })
+	for (UStaticMeshComponent* Part : { AirTopEye.Get(), AirTopBushing.Get(), AirHead.Get(), AirReservoirBridge.Get(),
+		AirReservoir.Get(), AirClimbLever.Get(), AirBlueKnob.Get(), AirBlueKnobBolt.Get(), AirRedKnob.Get(), AirStanchion.Get(),
+		AirORing.Get(), AirCan.Get(), AirCanLip.Get(), AirValve.Get(), AirValveCap.Get(), AirTaper.Get(), AirTaperStep.Get(),
+		AirLowerKnob.Get(), AirLowerEye.Get(), AirLowerBushing.Get() })
 	{
 		if (IsValid(Part))
 		{
@@ -384,40 +410,59 @@ TArray<UStaticMeshComponent*> ARidgeBikeAssembly::GetCoilShockParts() const
 
 void ARidgeBikeAssembly::BuildAirShock()
 {
-	// The can has to stop short of the lower cap at full travel, and the stanchion has to reach up inside it at rest.
+	// The air can has to stop short of the head at full travel and the gold body has to stay inside the can at rest.
 	// The shortest the shock gets is with the lower link turned for full travel.
 	const float RestLength = FVector::Dist(Scaled(LowerLinkShockMount), Scaled(ShockFrameMountLocation));
 	const FVector LowerFrame = Scaled(LowerLinkFramePivot);
 	const FVector FullMount = LowerFrame + Turn(Scaled(LowerLinkShockMount) - LowerFrame, LowerLinkFullAngle * LowerLinkDirection);
 	const float ShortLength = FMath::Min(FVector::Dist(FullMount, Scaled(ShockFrameMountLocation)), RestLength);
 
-	const float CanEnd = FMath::Max(ShortLength - AirCapLength - AirBottomOutGap, AirCanStart + 2.f);
-	// Long enough to stay inside the can at rest, short enough to stay hidden in the head at full travel.
-	const float StanchionLength = FMath::Min(RestLength - AirCapLength - CanEnd + AirStanchionOverlap, ShortLength - AirCapLength - AirHeadStart);
+	// How far the can's open top is from the lower eye: as much gold showing at rest as the photos show, but always some
+	// left at full travel. The gold body ends just above the taper at full travel, so it never pokes out of the can.
+	const float CanOpen = FMath::Max(FMath::Min(RestLength - AirHeadEnd - AirGoldShowingAtRest, ShortLength - AirHeadEnd - AirBottomOutGap),
+		AirTaperLength + AirLipLength + 2.f);
+	const float CanTop = CanOpen - AirLipLength;
+	const float GoldEnd = FMath::Max(ShortLength - AirTaperLength - 0.3f, AirHeadEnd + 1.f);
 
-	// On the shock body, from the top eye down.
+	// On the frame end, from the top eye down: eyelet and bushing, head, gold body with its sag O-ring.
 	PlaceEyelet(AirTopEye, 0.f);
+	PlaceEyelet(AirTopBushing, 0.f, AirBushingDiameter, AirBushingWidth);
 	PlaceTube(AirHead, AirHeadStart, AirHeadEnd, AirHeadDiameter);
-	PlaceTube(AirCan, AirCanStart, CanEnd, AirCanDiameter);
-	PlaceTube(AirCanSeal, CanEnd - AirSealLength, CanEnd, AirSealDiameter);
-	// The piggyback reservoir sits beside the can on the bike's left (the brake side), joined to the head by a bridge.
-	const FVector ReservoirSide(0.f, -AirReservoirOffset, 0.f);
-	PlaceTube(AirReservoir, AirHeadStart + 0.4f, AirHeadStart + 0.4f + AirReservoirLength, AirReservoirDiameter, ReservoirSide);
-	if (AirReservoirBridge && AirReservoirBridge->GetStaticMesh())
-	{
-		// A short cross tube from the head's middle out to the reservoir.
-		PlaceTube(AirReservoirBridge, 0.f, AirReservoirOffset, AirBridgeDiameter);
-		FTransform Bridge = AirReservoirBridge->GetRelativeTransform();
-		const FQuat Turn90(FVector::UpVector, FMath::DegreesToRadians(-90.f));
-		Bridge = Bridge * FTransform(Turn90);
-		Bridge.AddToTranslation(FVector(0.5f * (AirHeadStart + AirHeadEnd), 0.f, 0.f));
-		AirReservoirBridge->SetRelativeTransform(Bridge);
-	}
+	PlaceTube(AirStanchion, AirHeadEnd, GoldEnd, AirStanchionDiameter);
+	PlaceTube(AirORing, AirHeadEnd + 0.6f, AirHeadEnd + 0.6f + AirORingLength, AirORingDiameter);
 
-	// On the lower eye (X runs on past it, so the stanchion and cap sit at negative X, back towards the top eye).
+	// The piggyback reservoir sits beside the body on the bike's left (the brake side), far enough out that the can
+	// slides past it, joined to the head by a bridge arm. The climb lever lies on top of its head end, the big blue
+	// knob faces outward on its end of the bridge, and the small red knob sits on the head's side below it.
+	const float BridgeX = AirReservoirStart + 1.f;
+	const float ReservoirRadius = 0.5f * AirReservoirDiameter;
+	const FVector ReservoirSide(0.f, -AirReservoirOffset, 0.f);
+	PlaceTube(AirReservoir, AirReservoirStart, AirReservoirStart + AirReservoirLength, AirReservoirDiameter, ReservoirSide);
+	PlaceTubeBetween(AirReservoirBridge, FVector(BridgeX, 0.f, 0.f), FVector(BridgeX, -AirReservoirOffset, 0.f), AirBridgeDiameter);
+	PlaceTubeBetween(AirClimbLever, FVector(AirReservoirStart + 0.2f, -AirReservoirOffset, ReservoirRadius + 0.3f),
+		FVector(AirReservoirStart + 2.7f, -AirReservoirOffset, ReservoirRadius + 0.5f), 0.6f);
+	const float KnobFace = -AirReservoirOffset - ReservoirRadius;
+	PlaceTubeBetween(AirBlueKnob, FVector(BridgeX, KnobFace, 0.f), FVector(BridgeX, KnobFace - AirKnobThickness, 0.f), AirBlueKnobDiameter);
+	PlaceTubeBetween(AirBlueKnobBolt, FVector(BridgeX, KnobFace - AirKnobThickness, 0.f), FVector(BridgeX, KnobFace - AirKnobThickness - 0.3f, 0.f), 0.8f);
+	const float HeadSide = -0.5f * AirHeadDiameter;
+	PlaceTubeBetween(AirRedKnob, FVector(AirHeadEnd - 1.2f, HeadSide + 0.3f, -1.f), FVector(AirHeadEnd - 1.2f, HeadSide - 0.7f, -1.f), AirRedKnobDiameter);
+
+	// On the lower eye (X runs on past it, so the can and taper sit at negative X, back towards the top eye): eyelet
+	// and bushing, the stepped taper with its tiny red knob, the can with its rounded lip, and the air valve angled up
+	// from the can's top, turned up off the reservoir side so it passes the reservoir.
 	PlaceEyelet(AirLowerEye, 0.f);
-	PlaceTube(AirLowerCap, -AirCapLength, 0.f, AirCapDiameter);
-	PlaceTube(AirStanchion, -AirCapLength - StanchionLength, -AirCapLength, AirStanchionDiameter);
+	PlaceEyelet(AirLowerBushing, 0.f, AirBushingDiameter, AirBushingWidth);
+	PlaceTube(AirTaperStep, -AirTaperStepLength - 0.6f, -0.8f, AirTaperStepDiameter);
+	PlaceTube(AirTaper, -AirTaperLength, -AirTaperStepLength - 0.6f, AirTaperDiameter);
+	PlaceTubeBetween(AirLowerKnob, FVector(-AirTaperLength + 0.6f, 0.f, 0.5f * AirTaperDiameter - 0.2f),
+		FVector(-AirTaperLength + 0.6f, 0.f, 0.5f * AirTaperDiameter + 0.4f), 1.f);
+	PlaceTube(AirCan, -CanTop, -AirTaperLength, AirCanDiameter);
+	PlaceTube(AirCanLip, -CanOpen, -CanTop, AirLipDiameter);
+	const FVector ValveOut = FVector(0.f, -1.f, 1.f).GetSafeNormal();
+	const FVector ValveBase = FVector(-CanTop + 1.2f, 0.f, 0.f) + ValveOut * (0.5f * AirCanDiameter - 0.2f);
+	const FVector ValveDir = (ValveOut * FMath::Cos(FMath::DegreesToRadians(30.f)) - FVector::XAxisVector * FMath::Sin(FMath::DegreesToRadians(30.f))).GetSafeNormal();
+	PlaceTubeBetween(AirValve, ValveBase, ValveBase + ValveDir * AirValveLength, AirValveDiameter);
+	PlaceTubeBetween(AirValveCap, ValveBase + ValveDir * AirValveLength, ValveBase + ValveDir * (AirValveLength + 0.6f), AirValveDiameter + 0.25f);
 
 	auto Paint = [](UStaticMeshComponent* Part, UMaterialInterface* Material)
 	{
@@ -426,15 +471,19 @@ void ARidgeBikeAssembly::BuildAirShock()
 			Part->SetMaterial(0, Material);
 		}
 	};
-	Paint(AirTopEye, MetalMaterial);
-	Paint(AirHead, DarkMaterial);
-	Paint(AirCan, MetalMaterial);
-	Paint(AirCanSeal, DarkMaterial);
-	Paint(AirReservoir, DarkMaterial);
-	Paint(AirReservoirBridge, DarkMaterial);
+	for (UStaticMeshComponent* Part : { AirTopEye.Get(), AirHead.Get(), AirReservoirBridge.Get(), AirReservoir.Get(), AirORing.Get(),
+		AirCan.Get(), AirCanLip.Get(), AirValve.Get(), AirValveCap.Get(), AirTaper.Get(), AirTaperStep.Get(), AirLowerEye.Get() })
+	{
+		Paint(Part, DarkMaterial);
+	}
+	Paint(AirTopBushing, BrassMaterial);
+	Paint(AirLowerBushing, BrassMaterial);
+	Paint(AirClimbLever, AnodisedBlueMaterial);
+	Paint(AirBlueKnob, AnodisedBlueMaterial);
+	Paint(AirBlueKnobBolt, MetalMaterial);
+	Paint(AirRedKnob, AnodisedRedMaterial);
+	Paint(AirLowerKnob, AnodisedRedMaterial);
 	Paint(AirStanchion, StanchionGoldMaterial);
-	Paint(AirLowerCap, DarkMaterial);
-	Paint(AirLowerEye, MetalMaterial);
 }
 
 void ARidgeBikeAssembly::Tick(float DeltaSeconds)
@@ -672,6 +721,9 @@ void ARidgeBikeAssembly::MakePaints()
 	MakeColour(TyreMaterial, TyreColour);
 	MakeColour(MetalMaterial, MetalColour);
 	MakeColour(StanchionGoldMaterial, StanchionGoldColour);
+	MakeColour(AnodisedBlueMaterial, AnodisedBlueColour);
+	MakeColour(AnodisedRedMaterial, AnodisedRedColour);
+	MakeColour(BrassMaterial, BrassColour);
 }
 
 void ARidgeBikeAssembly::BuildReferenceParts()
