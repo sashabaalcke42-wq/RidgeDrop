@@ -85,6 +85,41 @@ public:
 };
 
 /**
+ * A hydraulic brake lever, clamped to the bar inboard of the grip. The part itself sits at the blade's pivot; its Blade
+ * pivot turns the blade back towards the bar as the rider pulls it.
+ */
+UCLASS(ClassGroup = (Ridge), meta = (BlueprintSpawnableComponent))
+class RIDGEDROP_API URidgeBrakeLever : public URidgePart
+{
+	GENERATED_BODY()
+
+public:
+	URidgeBrakeLever();
+
+	/** True for the lever working the front brake. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Brake Lever")
+	bool bFront = true;
+
+	/** How far the blade turns at a full pull (degrees). About 18 brings a one-finger blade's tip 2 cm towards the bar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Brake Lever", meta = (ClampMin = "5", ClampMax = "30"))
+	float MaxPull = 18.f;
+
+	/** The blade's pivot, and the axis (in this part's space) that turns its tip back towards the rider. */
+	void SetBlade(USceneComponent* InBlade, const FVector& InPullAxis);
+
+	/** Pulls the blade in: 0 = let go, 1 = pulled all the way. */
+	void SetPull(float Amount);
+
+	float GetPull() const { return Pull; }
+	USceneComponent* GetBlade() const { return Blade; }
+
+private:
+	UPROPERTY() TObjectPtr<USceneComponent> Blade;
+	FVector PullAxis = FVector::UpVector;
+	float Pull = 0.f;
+};
+
+/**
  * A wheel's mount at its axle: the part a shop would sell (rim, hub, spokes, tyre). The wheel itself (ARidgeWheel)
  * hangs off it and spins; its size is the wheel's own setting.
  */

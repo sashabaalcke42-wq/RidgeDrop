@@ -24,6 +24,30 @@ URidgeHandlebar::URidgeHandlebar()
 	MassGrams = 450.f;
 }
 
+URidgeBrakeLever::URidgeBrakeLever()
+{
+	PartType = ERidgePartType::BrakeLever;
+	PartName = TEXT("Talus Grip4 DH brake lever");
+	Maker = TEXT("Talus Components");
+	MassGrams = 120.f;
+}
+
+void URidgeBrakeLever::SetBlade(USceneComponent* InBlade, const FVector& InPullAxis)
+{
+	Blade = InBlade;
+	PullAxis = InPullAxis.GetSafeNormal(KINDA_SMALL_NUMBER, FVector::UpVector);
+	SetPull(Pull);
+}
+
+void URidgeBrakeLever::SetPull(float Amount)
+{
+	Pull = FMath::Clamp(Amount, 0.f, 1.f);
+	if (Blade)
+	{
+		Blade->SetRelativeRotation(FQuat(PullAxis, FMath::DegreesToRadians(MaxPull * Pull)));
+	}
+}
+
 URidgeWheelPart::URidgeWheelPart()
 {
 	PartType = ERidgePartType::Wheel;

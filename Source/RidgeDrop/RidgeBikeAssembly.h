@@ -197,6 +197,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pose", meta = (ClampMin = "0", ClampMax = "360"))
 	float CrankAngle = 0.f;
 
+	/** How hard each brake lever is pulled: 0 = let go, 1 = pulled to the bar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pose", meta = (ClampMin = "0", ClampMax = "1"))
+	float FrontBrake = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pose", meta = (ClampMin = "0", ClampMax = "1"))
+	float RearBrake = 0.f;
+
+	/** Which hand works the front brake. Right is usual in Australia, the UK and on motorbikes; left in most of Europe and the US. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Brakes")
+	bool bFrontBrakeOnRight = true;
+
 	/**
 	 * In Play, gently turn the bars and work both ends of the suspension so every pivot can be seen moving. The cranks
 	 * turn with the rear wheel's test spin, slower by the gear ratio, as if the rider were pedalling it.
@@ -258,6 +269,9 @@ public:
 	URidgeShock* GetShock() const { return Shock; }
 	URidgeHandlebar* GetHandlebar() const { return Handlebar; }
 	URidgeWheelPart* GetWheelPart(bool bFront) const { return bFront ? FrontWheelPart : RearWheelPart; }
+
+	/** The brake levers on the bars (B7a). Which side each is on follows bFrontBrakeOnRight. */
+	URidgeBrakeLever* GetBrakeLever(bool bFront) const { return bFront ? FrontBrakeLever : RearBrakeLever; }
 
 	/** The rear drivetrain parts (modular parts step 2). */
 	URidgeCassette* GetCassette() const { return Cassette; }
@@ -337,6 +351,7 @@ private:
 	void BuildReferenceParts();
 	void BuildSpring(UStaticMesh* SpringMesh, const FTransform& ShockRest);
 	void ApplyPose(float Steer, float Compression, float Rear, float Crank);
+	void ApplyBrakes(float Front, float Rear);
 	void BuildChain();
 	void UpdateChain(float Crank);
 	/** Chain path length for the rear triangle placed by SwingarmToFrame and the cage swung by CageAngle (radians); < 0 if no path. */
@@ -383,6 +398,10 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeHandlebar> Handlebar;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeWheelPart> FrontWheelPart;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeWheelPart> RearWheelPart;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeBrakeLever> FrontBrakeLever;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeBrakeLever> RearBrakeLever;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> FrontLeverBlade;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> RearLeverBlade;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> ShockLowerEye;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Pivots") TObjectPtr<USceneComponent> SpringBase;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeBottomBracket> BottomBracketPart;

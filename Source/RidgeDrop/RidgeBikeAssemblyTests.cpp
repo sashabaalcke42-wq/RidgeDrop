@@ -448,8 +448,8 @@ bool FRidgeAssemblyPartsTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("%d parts, %.0f g"), Parts.Num(), Grams));
 	TestTrue(TEXT("Bottom bracket, crankset and both pedals are parts"), Parts.Num() >= 4);
 
-	// The fork, shock, handlebar and both wheels are parts too, each on its own mount with its model meshes on it.
-	TestTrue(TEXT("12 parts in all"), Parts.Num() == 12);
+	// The fork, shock, handlebar, both wheels and both brake levers are parts too, each on its own mount with its model meshes on it.
+	TestTrue(TEXT("14 parts in all"), Parts.Num() == 14);
 	TestTrue(TEXT("The fork turns with the steering, and its lowers slide on it"), Bike->GetFork()->GetAttachParent() == Bike->GetSteeringPivot() && Bike->GetForkSlider()->GetAttachParent() == Bike->GetFork());
 	TestTrue(TEXT("The handlebar turns with the steering"), Bike->GetHandlebar()->GetAttachParent() == Bike->GetSteeringPivot());
 	TestTrue(TEXT("The front wheel hangs off its wheel part on the fork lowers"), Bike->GetWheelPart(true)->GetAttachParent() == Bike->GetForkSlider()
@@ -1424,6 +1424,79 @@ bool FRidgeAssemblyReservoirClearanceTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("No reservoir or tower is buried inside another part"), bInside);
 	TestTrue(TEXT("The reservoir, towers and knobs keep 3 mm clear of the frame, links and rear triangle through the whole travel"), Least >= 0.3f);
 	TestTrue(TEXT("The air can slides past the reservoir at least 2 mm clear"), LeastCan >= 0.2f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyBrakeLeverTest, "RidgeDrop.Assembly.BrakeLeversPullIn",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyBrakeLeverTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	URidgeBrakeLever* Front = Bike->GetBrakeLever(true);
+	URidgeBrakeLever* Rear = Bike->GetBrakeLever(false);
+	if (!TestNotNull(TEXT("Front brake lever part"), Front) || !TestNotNull(TEXT("Rear brake lever part"), Rear))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Lever part type"), Front->GetPartType() == ERidgePartType::BrakeLever);
+	TestTrue(TEXT("Front lever works the front brake"), Front->bFront && !Rear->bFront);
+	TestTrue(TEXT("Both levers are clamped to the bars"), Front->GetAttachParent() == Bike->GetHandlebar() && Rear->GetAttachParent() == Bike->GetHandlebar());
+
+	// Each lever's model blade rides on that lever's blade pivot.
+	auto BladeOf = [Bike](const URidgeBrakeLever* Lever) -> UStaticMeshComponent*
+	{
+		for (UStaticMeshComponent* Part : Bike->GetReferenceParts())
+		{
+			if (Part->GetAttachParent() == Lever->GetBlade())
+			{
+				return Part;
+			}
+		}
+		return nullptr;
+	};
+	UStaticMeshComponent* FrontBlade = BladeOf(Front);
+	UStaticMeshComponent* RearBlade = BladeOf(Rear);
+	if (!TestNotNull(TEXT("Front lever blade from the model"), FrontBlade) || !TestNotNull(TEXT("Rear lever blade from the model"), RearBlade))
+	{
+		return false;
+	}
+	// The bike faces +X, so its right is +Y.
+	const FVector BikeOrigin = Bike->GetActorLocation();
+	TestTrue(TEXT("Front brake on the right (bFrontBrakeOnRight)"), FrontBlade->Bounds.Origin.Y > BikeOrigin.Y + 15.f);
+	TestTrue(TEXT("Rear brake on the left"), RearBlade->Bounds.Origin.Y < BikeOrigin.Y - 15.f);
+
+	// Pull the front lever all the way: its blade swings back towards the rider; the rear blade and the bars stay put.
+	const FVector FrontAtRest = FrontBlade->Bounds.Origin;
+	const FVector RearAtRest = RearBlade->Bounds.Origin;
+	const FVector BarsAtRest = Bike->GetHandlebar()->GetComponentLocation();
+	Bike->FrontBrake = 1.f;
+	Bike->UpdatePose();
+	const FVector FrontMove = FrontBlade->Bounds.Origin - FrontAtRest;
+	AddInfo(FString::Printf(TEXT("Front blade centre moved %s cm at a full pull"), *FrontMove.ToCompactString()));
+	TestTrue(TEXT("Pulled blade moves back towards the rider (0.5 to 3 cm at its centre)"), FrontMove.X < -0.5f && FrontMove.X > -3.f);
+	TestTrue(TEXT("Pulled blade stays on its own side of the bars"), FMath::Abs(FrontMove.Y) < 1.f);
+	TestTrue(TEXT("Rear blade not moved"), RearBlade->Bounds.Origin.Equals(RearAtRest, 0.01f));
+	TestTrue(TEXT("Bars not moved"), Bike->GetHandlebar()->GetComponentLocation().Equals(BarsAtRest, 0.01f));
+
+	// Letting go puts it back.
+	Bike->FrontBrake = 0.f;
+	Bike->UpdatePose();
+	TestTrue(TEXT("Released blade goes back to rest"), FrontBlade->Bounds.Origin.Equals(FrontAtRest, 0.01f));
+
+	// Swap sides (European style): the front lever moves to the left.
+	Bike->bFrontBrakeOnRight = false;
+	Bike->RerunConstructionScripts();
+	UStaticMeshComponent* SwappedFront = BladeOf(Bike->GetBrakeLever(true));
+	if (TestNotNull(TEXT("Front blade after swapping sides"), SwappedFront))
+	{
+		TestTrue(TEXT("Front brake on the left after the swap"), SwappedFront->Bounds.Origin.Y < BikeOrigin.Y - 15.f);
+	}
 	return true;
 }
 

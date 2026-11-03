@@ -195,7 +195,7 @@ namespace RidgeBikeAssembly
 
 	/** Which moving part of the bike a reference model part rides on, and how it is painted. */
 	enum class EGroup : uint8 { Hidden, Frame, Swingarm, LowerLink, UpperLink, Steering, ForkSlider, ShockBody, ShockLower, Spring, FrontWheel, RearWheel, Crank, LeftPedal, RightPedal,
-		Cassette, DerailleurBody, DerailleurCage, UpperPulley, LowerPulley };
+		Cassette, DerailleurBody, DerailleurCage, UpperPulley, LowerPulley, LeftLeverBlade, RightLeverBlade };
 	enum class EPaint : uint8 { Frame, Dark, Stanchion, Spring, Tyre, Metal };
 
 	bool IsCrankArm(const FString& Name, const FString& Material)
@@ -301,6 +301,11 @@ namespace RidgeBikeAssembly
 		if (Material.StartsWith(TEXT("M_RearBrakeAdapter")) || Material.StartsWith(TEXT("M_Cassette")))
 		{
 			return EGroup::Swingarm;
+		}
+		// The lever blades turn on their own pivots; the rest of each lever (clamp, master cylinder) stays on the bars.
+		if (Material.StartsWith(TEXT("M_BrakeLever")) && (Name == TEXT("Cube_018") || Name == TEXT("Cube_036")))
+		{
+			return FrameCentre.Y > 0.f ? EGroup::RightLeverBlade : EGroup::LeftLeverBlade;
 		}
 		if (Material.StartsWith(TEXT("M_HandleBars")) || Material.StartsWith(TEXT("M_Stem")) || Material.StartsWith(TEXT("M_BrakeLever")) || Material.StartsWith(TEXT("M_Shifter")))
 		{
@@ -441,6 +446,15 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	Handlebar = CreateDefaultSubobject<URidgeHandlebar>(TEXT("Handlebar"));
 	Handlebar->SetupAttachment(SteeringPivot);
 	ForkSlider = MakePoint(this, TEXT("ForkSlider"), Fork);
+
+	// A brake lever on each side of the bars, its blade turning on its own pivot.
+	FrontBrakeLever = CreateDefaultSubobject<URidgeBrakeLever>(TEXT("FrontBrakeLever"));
+	FrontBrakeLever->SetupAttachment(Handlebar);
+	FrontLeverBlade = MakePoint(this, TEXT("FrontLeverBlade"), FrontBrakeLever);
+	RearBrakeLever = CreateDefaultSubobject<URidgeBrakeLever>(TEXT("RearBrakeLever"));
+	RearBrakeLever->SetupAttachment(Handlebar);
+	RearBrakeLever->bFront = false;
+	RearLeverBlade = MakePoint(this, TEXT("RearLeverBlade"), RearBrakeLever);
 
 	FrontWheelPart = CreateDefaultSubobject<URidgeWheelPart>(TEXT("FrontWheelPart"));
 	FrontWheelPart->SetupAttachment(ForkSlider);
@@ -752,6 +766,8 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 			0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 4.f),
 			0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 6.f),
 			TestCrankAngle);
+		// The brakes squeeze on and off every 3 s, the rear half a squeeze behind the front.
+		ApplyBrakes(0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 3.f), 0.5f + 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 3.f));
 	}
 	else
 	{
@@ -762,6 +778,13 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 void ARidgeBikeAssembly::UpdatePose()
 {
 	ApplyPose(SteerAngle, ForkCompression, RearCompression, CrankAngle);
+	ApplyBrakes(FrontBrake, RearBrake);
+}
+
+void ARidgeBikeAssembly::ApplyBrakes(float Front, float Rear)
+{
+	FrontBrakeLever->SetPull(Front);
+	RearBrakeLever->SetPull(Rear);
 }
 
 void ARidgeBikeAssembly::ApplyPose(float Steer, float Compression, float Rear, float Crank)
@@ -1322,6 +1345,30 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 	const float CrankLength = Crankset->CrankLength;
 	const float CrankScale = CrankLength / (ModelCrankLength * FrameScale);
 
+	// Each lever's blade pivots at its inboard end and swings its tip straight back towards the rider. The levers sit
+	// where the model's blades are, at the cockpit's real size, measured on the bars at rest.
+	FTransform BladeRest[2] = { CockpitRest, CockpitRest }; // [0] left, [1] right
+	for (const FPart& Info : Parts)
+	{
+		if (Info.Group != EGroup::LeftLeverBlade && Info.Group != EGroup::RightLeverBlade)
+		{
+			continue;
+		}
+		const int32 Side = Info.Group == EGroup::RightLeverBlade ? 1 : 0;
+		const FVector BarsMin = CockpitRest.InverseTransformPosition(ModelToFrame.TransformPosition(Info.Bounds.Min));
+		const FVector BarsMax = CockpitRest.InverseTransformPosition(ModelToFrame.TransformPosition(Info.Bounds.Max));
+		const FVector Centre = 0.5f * (BarsMin + BarsMax);
+		// Along the bar (the bike's Y): the end nearer the stem is the pivot, the other end the tip.
+		const bool bMinIsInboard = FMath::Abs(BarsMin.Y) < FMath::Abs(BarsMax.Y);
+		const FVector Pivot(Centre.X, bMinIsInboard ? BarsMin.Y : BarsMax.Y, Centre.Z);
+		const FVector Tip(Centre.X, bMinIsInboard ? BarsMax.Y : BarsMin.Y, Centre.Z);
+		const FVector Back = CockpitRest.InverseTransformVector(-FVector::ForwardVector);
+		URidgeBrakeLever* Lever = (Side == 1) == bFrontBrakeOnRight ? FrontBrakeLever : RearBrakeLever;
+		Lever->SetRelativeLocationAndRotation(Pivot, FQuat::Identity);
+		Lever->SetBlade(Lever->bFront ? FrontLeverBlade : RearLeverBlade, (Tip - Pivot).GetSafeNormal() ^ Back);
+		BladeRest[Side] = FTransform(Pivot) * CockpitRest;
+	}
+
 	for (const FPart& Info : Parts)
 	{
 		if (Info.Group == EGroup::Spring)
@@ -1344,6 +1391,14 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 				Parent = Info.Material.StartsWith(TEXT("M_Fox40")) ? static_cast<USceneComponent*>(Fork) : Handlebar;
 				Rest = Info.Material.StartsWith(TEXT("M_Fox40")) ? AxisRest : CockpitRest;
 				break;
+			case EGroup::LeftLeverBlade:
+			case EGroup::RightLeverBlade:
+			{
+				const bool bRight = Info.Group == EGroup::RightLeverBlade;
+				Parent = bRight == bFrontBrakeOnRight ? FrontLeverBlade : RearLeverBlade;
+				Rest = BladeRest[bRight ? 1 : 0];
+				break;
+			}
 			case EGroup::ForkSlider: Parent = ForkSlider;    Rest = FTransform(FVector(Fork->Offset * FrameScale, 0.f, 0.f)) * AxisRest; break;
 			case EGroup::ShockBody:  Parent = Shock;     Rest = ShockRest; break;
 			case EGroup::ShockLower: Parent = ShockLowerEye; Rest = FTransform(FVector(ShockRestLength, 0.f, 0.f)) * ShockRest; break;
@@ -1381,7 +1436,8 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 					Adjust.SetTranslation(Out.GetSafeNormal() * 0.5f * (Diameter - RotorBounds[Index].GetSize().Z));
 				}
 			}
-			const bool bFullSize = Info.Group == EGroup::Steering && !Info.Material.StartsWith(TEXT("M_Fox40"));
+			const bool bFullSize = (Info.Group == EGroup::Steering && !Info.Material.StartsWith(TEXT("M_Fox40")))
+				|| Info.Group == EGroup::LeftLeverBlade || Info.Group == EGroup::RightLeverBlade;
 			Placement = Adjust * (bFullSize ? ModelToFrame : FrameModel) * Rest.Inverse();
 			if (Info.Group == EGroup::Cassette)
 			{
