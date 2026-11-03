@@ -45,17 +45,20 @@ All of these are run from the project folder.
 
 ## Status (2026-11-03)
 
-- `main` d39a873 (B5b): coil/air shock switch (Details panel, and T in Play), plus an X2-style air shock built from photos. Built, tested, copied to D:.
-- `b5c-wip`: the B5c fixes after comparing with the owner's CAD renders:
-  - reservoir in the eyelets' plane, on towers;
-  - figure-8 knobs;
-  - flat eyelet tabs;
-  - thinner gold;
-  - 4-section can.
+- The home PC works from `C:\Unreal\Dev\RidgeDrop` (copied from D:, engine 5.8.4); GitHub Desktop pushes from there.
+- `main` (B5c): the X2-style air shock after comparing with the owner's CAD renders:
+  - reservoir in the eyelets' plane, on towers, facing away from the seat tube (`AirReservoirSide = -1`);
+  - figure-8 knobs, flat eyelet tabs, thinner gold, 4-section can;
+  - real-part diameters (`AirRealSize`: only the lengths scale up to 250 mm), reservoir 45 mm off the body.
 
-  Facing the seat tube, the reservoir clipped the frame. It now faces away (`AirReservoirSide = -1`); check clearance before merging.
+  `RidgeDrop.Assembly.AirReservoirClearsTheFrame` sweeps the travel and measures the gaps: 3.1 mm to the frame,
+  4.2 mm to the upper link, 2.3 mm to the can.
+- Play logs 2 audio warnings on the home PC (sound device at 44.1 kHz, engine at 48 kHz). They are machine-only; the
+  owner can set the device to 48000 Hz in Windows sound settings.
+- `check.ps1 -Shots` on the home PC: the editor renders slowly behind other windows, so only the first screenshots
+  come reliably.
 
 ## Next
 
-1. B5c: confirm the reservoir side against a photo of a real downhill bike with this shock fitted. Smooth lathe shapes. Then merge to `main`.
+1. B5c polish (optional): smooth lathe shapes for the shock.
 2. B6: drivetrain. Wait for the owner's go-ahead.
