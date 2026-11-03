@@ -1,0 +1,61 @@
+# Ridge Drop
+
+A mountain-bike life sim in Unreal Engine 5.8 (C++ module `RidgeDrop` plus a few Blueprints). The owner is learning
+Unreal: explain each step in plain words, work in small testable steps, and give a test procedure after each one.
+
+## Folders
+
+- `Source/RidgeDrop/`: the C++ module.
+  - `RidgeBike`: riding physics pawn.
+  - `RidgeWheel`: wheel, spokes and rotor.
+  - `RidgeBikeAssembly`: the visual bike: frame, linkage, fork, coil/air shock.
+  - `RidgeBikeGameMode`.
+  - `*Tests.cpp`: automation tests under `RidgeDrop.*`.
+- `Content/Maps/Test/`:
+  - `L_BikeWorkshop`: the bike on display, used by the Play tests.
+  - `L_CppTest`: the riding test map.
+- `Content/Maps/L_TestSlope` and `Content/Blueprints/`: the owner's own Blueprint work. Don't change these unless asked.
+- `Content/ThirdParty/` and `Reference/`: third-party models and reference photos. Git-ignored: never commit or ship them.
+- `Scripts/`:
+  - editor Python scripts (`make_*.py`, `import_v10_reference.py`);
+  - PowerShell helpers (`check.ps1`, `copy_to_drive.ps1`, `close_test_editor.ps1`).
+
+## Rules
+
+- Fictional brands only: no real logos, text or brand names on models. Name real-product look-alikes generically in code (e.g. "X2-style air").
+- Moving parts: set up the pivots and linkage first, then hang visuals on them. Keep the parts on their pivots.
+- Real-product references (CAD files, photos) are for measuring only. Never import them into the game.
+- The D: drive (`D:\Unreal\Dev\RidgeDrop`) is how the project moves between computers. Only write to it when the owner asks in their own words. Then use `Scripts/copy_to_drive.ps1`.
+- Close only Unreal editors that our scripts started (`Scripts/close_test_editor.ps1`), never the owner's.
+- Commit after each step that passes all checks. The owner pushes to GitHub from the home PC only.
+- A step passes when:
+  - it builds;
+  - all `RidgeDrop` tests pass, with new tests for new behaviour;
+  - Play then Esc logs zero warnings.
+
+## Commands
+
+All of these are run from the project folder.
+
+- Everything at once: `powershell -File Scripts\check.ps1` (add `-Tests RidgeDrop.Assembly` to run only some tests, `-Shots` for screenshots).
+- Build: `"C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" RidgeDropEditor Win64 Development -Project=<uproject> -WaitMutex`
+- Tests: `UnrealEditor-Cmd.exe <uproject> -ExecCmds="Automation RunTests RidgeDrop; Quit" -unattended -nullrhi`
+- Editor Python that runs over several frames: `UnrealEditor.exe <uproject> -ExecCmds="py C:/path/script.py"`. The script must end with `unreal.SystemLibrary.quit_editor()`. `-ExecutePythonScript` quits as soon as the script returns.
+- If the build fails with "An Application Control policy has blocked this file", Windows Smart App Control is on. It's the owner's setting; ask them, don't change it.
+
+## Status (2026-11-03)
+
+- `main` d39a873 (B5b): coil/air shock switch (Details panel, and T in Play), plus an X2-style air shock built from photos. Built, tested, copied to D:.
+- `b5c-wip`: the B5c fixes after comparing with the owner's CAD renders:
+  - reservoir in the eyelets' plane, on towers;
+  - figure-8 knobs;
+  - flat eyelet tabs;
+  - thinner gold;
+  - 4-section can.
+
+  Facing the seat tube, the reservoir clipped the frame. It now faces away (`AirReservoirSide = -1`); check clearance before merging.
+
+## Next
+
+1. B5c: confirm the reservoir side against a photo of a real downhill bike with this shock fitted. Smooth lathe shapes. Then merge to `main`.
+2. B6: drivetrain. Wait for the owner's go-ahead.

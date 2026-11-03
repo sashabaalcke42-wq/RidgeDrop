@@ -1,0 +1,89 @@
+# Play check for Scripts/check.ps1. Opens L_BikeWorkshop, optionally takes screenshots of the shock (coil and air,
+# at rest and full compression), then plays, switches the shock to air and back as the T key does, stops Play (as Esc
+# does) and quits. Nothing is saved. check.ps1 reads the log between the CHECK markers for warnings.
+# Run: UnrealEditor.exe RidgeDrop.uproject -ExecCmds="py C:/path/Scripts/play_check.py shots"   ("shots" is optional)
+import sys
+import unreal
+
+TAKE_SHOTS = "shots" in sys.argv[1:]
+les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+les.load_level("/Game/Maps/Test/L_BikeWorkshop")
+bike = [a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+        if isinstance(a, unreal.RidgeBikeAssembly)][0]
+try:
+    les.editor_set_viewport_realtime(True)
+except Exception as e:
+    unreal.log_warning("realtime: %s" % e)
+
+# Cameras around the shock (bike frame space, cm): left side, right side, and a 3/4 view from the front left.
+LEFT = (unreal.Vector(5.6, -62, 56), unreal.Rotator(pitch=-3, yaw=90, roll=0))
+RIGHT = (unreal.Vector(5.6, 62, 56), unreal.Rotator(pitch=-3, yaw=-90, roll=0))
+ANGLE = (unreal.Vector(48, -58, 80), unreal.Rotator(pitch=-22, yaw=128, roll=0))
+SHOTS = [
+    ("air_left_rest", "AIR", 0.0, LEFT),
+    ("air_left_full", "AIR", 1.0, LEFT),
+    ("air_right_full", "AIR", 1.0, RIGHT),
+    ("air_angle_rest", "AIR", 0.0, ANGLE),
+    ("coil_left_full", "COIL", 1.0, LEFT),
+] if TAKE_SHOTS else []
+
+state = {"i": 0, "wait": 120, "phase": "pose", "play": 0}
+
+
+def game_bike():
+    world = ues.get_game_world()
+    bikes = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.RidgeBikeAssembly) if world else []
+    return bikes[0] if bikes else None
+
+
+def shoot():
+    name, kind, rear, cam = SHOTS[state["i"]]
+    if state["phase"] == "pose":
+        bike.set_shock_type(getattr(unreal.RidgeShockType, kind))
+        bike.set_editor_property("rear_compression", rear)
+        bike.update_pose()
+        ues.set_level_viewport_camera_info(cam[0], cam[1])
+        state["phase"], state["wait"] = "shoot", 40
+    else:
+        unreal.SystemLibrary.execute_console_command(None, "HighResShot 1600x900")
+        unreal.log("CHECK shot " + name)
+        state["phase"], state["i"], state["wait"] = "pose", state["i"] + 1, 150
+
+
+def play():
+    state["play"] += 1
+    t = state["play"]
+    if t == 1:
+        bike.set_shock_type(unreal.RidgeShockType.COIL)
+        bike.set_editor_property("rear_compression", 0.0)
+        bike.update_pose()
+    elif t == 30:
+        unreal.log("CHECK begin play")
+        les.editor_request_begin_play()
+    elif t in (250, 420):
+        b = game_bike()
+        if b:
+            b.toggle_shock_type()
+            unreal.log("CHECK toggled to %s" % b.get_editor_property("shock_type"))
+        else:
+            unreal.log_error("CHECK no bike in Play")
+    elif t == 500:
+        unreal.log("CHECK end play")
+        les.editor_request_end_play()
+    elif t == 650:
+        unreal.log("CHECK quit")
+        unreal.unregister_slate_post_tick_callback(handle)
+        unreal.SystemLibrary.quit_editor()
+
+
+def tick(dt):
+    if state["wait"] > 0:
+        state["wait"] -= 1
+    elif state["i"] < len(SHOTS):
+        shoot()
+    else:
+        play()
+
+
+handle = unreal.register_slate_post_tick_callback(tick)
