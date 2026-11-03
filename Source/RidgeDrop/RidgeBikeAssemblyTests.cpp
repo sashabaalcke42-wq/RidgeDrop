@@ -533,6 +533,43 @@ bool FRidgeAssemblyChainTest::RunTest(const FString& Parameters)
 		const TArray<TObjectPtr<UStaticMeshComponent>>& Parts = Bike->GetReferenceParts();
 		auto CountOn = [&Parts](const USceneComponent* Pivot) { return Parts.FilterByPredicate([Pivot](const UStaticMeshComponent* Part) { return Part->GetAttachParent() == Pivot; }).Num(); };
 		TestTrue(TEXT("The derailleur's pulleys and cage are on their pivots"), CountOn(Bike->GetUpperPulley()) == 1 && CountOn(Bike->GetLowerPulley()) == 1 && CountOn(Bike->GetDerailleurCage()) == 2);
+
+		// Each pulley spins about its own middle: its outline stays in the same place whatever way round it is.
+		for (const USceneComponent* Pivot : { Bike->GetUpperPulley(), Bike->GetLowerPulley() })
+		{
+			const TObjectPtr<UStaticMeshComponent>* Found = Parts.FindByPredicate([Pivot](const UStaticMeshComponent* Part) { return Part->GetAttachParent() == Pivot; });
+			if (!Found)
+			{
+				continue;
+			}
+			UStaticMeshComponent* Pulley = *Found;
+			const FVector Middle = Pulley->Bounds.Origin;
+			float Drift = 0.f;
+			for (const float Crank : { 0.f, 40.f, 95.f, 170.f, 260.f })
+			{
+				Bike->CrankAngle = Crank;
+				Bike->UpdatePose();
+				Drift = FMath::Max(Drift, SideDistance(Pulley->Bounds.Origin, Middle));
+			}
+			const FVector Off = Pivot->GetComponentTransform().InverseTransformPosition(Middle);
+			AddInfo(FString::Printf(TEXT("%s: outline middle drifts %.2f cm as it spins; middle %.2f, %.2f cm from the pivot"),
+				*Pivot->GetName(), Drift, Off.X, Off.Z));
+			TestTrue(FString::Printf(TEXT("%s spins about its middle"), *Pivot->GetName()), Drift < 0.1f);
+		}
+		Bike->CrankAngle = 0.f;
+		Bike->UpdatePose();
+
+		// The cassette sits outside the spokes: its inner face clears the drive-side hub flange.
+		FBox Cassette(ForceInit);
+		for (const UStaticMeshComponent* Part : Bike->GetCassetteParts())
+		{
+			Cassette += Part->Bounds.GetBox();
+		}
+		const ARidgeWheel* RearWheel = Bike->GetRearWheel();
+		const float InnerFace = RearWheel->GetActorTransform().InverseTransformPosition(Cassette.Min).Y;
+		const float OuterFace = RearWheel->GetActorTransform().InverseTransformPosition(Cassette.Max).Y;
+		AddInfo(FString::Printf(TEXT("Cassette from %.2f to %.2f cm out from the wheel's middle; drive-side flange at %.2f"), InnerFace, OuterFace, RearWheel->RightFlangeOffset));
+		TestTrue(TEXT("Cassette clears the drive-side flange and spokes"), InnerFace > RearWheel->RightFlangeOffset + 0.8f);
 	}
 
 	// Shifting to the biggest cog: the derailleur moves in towards the wheel and out from the axle, the chain gets

@@ -97,6 +97,8 @@ namespace RidgeBikeAssembly
 	constexpr float ModelChainringX = 4.915f;
 	constexpr float ModelSmallCogX = 3.85f;
 	constexpr float ModelLargeCogX = 2.65f;
+	// The model's cassette sits too far in, among the spokes; it is moved this far out from the wheel's middle.
+	constexpr float CassetteOutboard = 0.7f;
 	constexpr int32 SmallCogTeeth = 11;
 	constexpr int32 LargeCogTeeth = 25;
 
@@ -786,7 +788,7 @@ float ARidgeBikeAssembly::CogPlaneY() const
 {
 	// The cassette keeps its real size on the wheel: its smallest cog is outermost, its largest innermost.
 	const float Alpha = FMath::Clamp(static_cast<float>(RearCogTeeth - SmallCogTeeth) / (LargeCogTeeth - SmallCogTeeth), 0.f, 1.f);
-	return FMath::Lerp(ModelSmallCogX, ModelLargeCogX, Alpha);
+	return FMath::Lerp(ModelSmallCogX, ModelLargeCogX, Alpha) + CassetteOutboard;
 }
 
 namespace RidgeBikeAssembly
@@ -1275,11 +1277,11 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 			case EGroup::Crank:      Parent = CrankSpindle;  break;
 			case EGroup::LeftPedal:  Parent = LeftPedalAxle;  Rest = FTransform(FVector(-CrankLength, 0.f, 0.f)); break;
 			case EGroup::RightPedal: Parent = RightPedalAxle; Rest = FTransform(FVector(CrankLength, 0.f, 0.f)); break;
-			// The derailleur's pivots at rest, unturned: where the rear triangle's lower joint puts them.
-			case EGroup::DerailleurBody: Parent = DerailleurBody; Rest = FTransform(Scaled(LowerLinkRearPivot) + DerailleurBody->GetRelativeLocation()); break;
-			case EGroup::DerailleurCage: Parent = DerailleurCage; Rest = FTransform(Scaled(LowerLinkRearPivot) + DerailleurBody->GetRelativeLocation() + DerailleurCage->GetRelativeLocation()); break;
-			case EGroup::UpperPulley:    Parent = UpperPulley;    Rest = FTransform(Scaled(LowerLinkRearPivot) + DerailleurBody->GetRelativeLocation() + DerailleurCage->GetRelativeLocation()); break;
-			case EGroup::LowerPulley:    Parent = LowerPulley;    Rest = FTransform(Scaled(LowerLinkRearPivot) + DerailleurBody->GetRelativeLocation() + DerailleurCage->GetRelativeLocation() + LowerPulley->GetRelativeLocation()); break;
+			// The derailleur's pivots where the model has them, unturned: the body's shift then carries its parts under the cog.
+			case EGroup::DerailleurBody: Parent = DerailleurBody; Rest = FTransform(Scaled(LowerLinkRearPivot)); break;
+			case EGroup::DerailleurCage: Parent = DerailleurCage; Rest = FTransform(Scaled(LowerLinkRearPivot) + DerailleurCage->GetRelativeLocation()); break;
+			case EGroup::UpperPulley:    Parent = UpperPulley;    Rest = FTransform(Scaled(LowerLinkRearPivot) + DerailleurCage->GetRelativeLocation()); break;
+			case EGroup::LowerPulley:    Parent = LowerPulley;    Rest = FTransform(Scaled(LowerLinkRearPivot) + DerailleurCage->GetRelativeLocation() + LowerPulley->GetRelativeLocation()); break;
 			default: break;
 			}
 
@@ -1435,10 +1437,10 @@ void ARidgeBikeAssembly::AttachWheelParts(ARidgeWheel* Wheel)
 		WheelParts.Add(Part);
 	}
 
-	// The cassette keeps its real size and turns with the wheel, centred on the axle and as far out as the model has it.
+	// The cassette keeps its real size and turns with the wheel, centred on the axle and clear of the spokes.
 	if (CassetteBox.IsValid)
 	{
-		const FVector CassetteCentre(Rim.GetCenter().X, CassetteBox.GetCenter().Y, CassetteBox.GetCenter().Z);
+		const FVector CassetteCentre(Rim.GetCenter().X - CassetteOutboard, CassetteBox.GetCenter().Y, CassetteBox.GetCenter().Z);
 		for (UStaticMesh* Mesh : Cassette)
 		{
 			UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
