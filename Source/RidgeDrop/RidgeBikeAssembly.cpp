@@ -19,10 +19,11 @@ DEFINE_LOG_CATEGORY_STATIC(LogRidgeBike, Log, All);
 
 namespace RidgeBikeAssembly
 {
-	const FLinearColor FrameColour(0.55f, 0.16f, 0.03f);
-	const FLinearColor StanchionColour(0.75f, 0.75f, 0.72f);
+	// Deep red frame, gold fork stanchions (the same bronze gold as the air shock's body) and an orange coil spring.
+	const FLinearColor FrameColour(0.45f, 0.008f, 0.008f);
+	const FLinearColor StanchionColour(0.62f, 0.32f, 0.09f);
 	const FLinearColor DarkColour(0.03f, 0.03f, 0.03f);
-	const FLinearColor SpringColour(1.f, 0.85f, 0.f);
+	const FLinearColor SpringColour(1.f, 0.16f, 0.f);
 	const FLinearColor TyreColour(0.015f, 0.015f, 0.015f);
 	const FLinearColor MetalColour(0.6f, 0.6f, 0.62f);
 	// Kashima-style bronze gold, anodised blue and red, and ivory bushings.

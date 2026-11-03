@@ -469,6 +469,26 @@ bool FRidgeAssemblyPartsTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("%d model parts on the fork, %d on the handlebar"), OnFork, OnBar));
 		TestTrue(TEXT("The fork's crowns and stanchions are on the fork part"), OnFork > 0);
 		TestTrue(TEXT("The bars, stem and levers are on the handlebar part"), OnBar > 0);
+
+		// Paint: a red frame, gold fork stanchions and an orange coil spring.
+		auto ColourOf = [](const UMeshComponent* Mesh)
+		{
+			FLinearColor Colour = FLinearColor::Black;
+			if (const UMaterialInstanceDynamic* Paint = Mesh ? Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0)) : nullptr)
+			{
+				Paint->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Color")), Colour);
+			}
+			return Colour;
+		};
+		const TObjectPtr<UStaticMeshComponent>* FramePart = Bike->GetReferenceParts().FindByPredicate([](const UStaticMeshComponent* Mesh) { return Mesh->GetStaticMesh()->GetName() == TEXT("Cube"); });
+		const TObjectPtr<UStaticMeshComponent>* Stanchion = Bike->GetReferenceParts().FindByPredicate([](const UStaticMeshComponent* Mesh) { return Mesh->GetStaticMesh()->GetName() == TEXT("1Circle_003"); });
+		const FLinearColor Frame = ColourOf(FramePart ? FramePart->Get() : nullptr);
+		const FLinearColor Gold = ColourOf(Stanchion ? Stanchion->Get() : nullptr);
+		const FLinearColor Spring = ColourOf(Bike->GetSpring());
+		AddInfo(FString::Printf(TEXT("Frame %s, stanchions %s, spring %s"), *Frame.ToString(), *Gold.ToString(), *Spring.ToString()));
+		TestTrue(TEXT("The frame is red"), Frame.R > 0.3f && Frame.G < 0.05f && Frame.B < 0.05f);
+		TestTrue(TEXT("The fork stanchions are gold"), Gold.R > Gold.G && Gold.G > Gold.B && Gold.G > 0.2f);
+		TestTrue(TEXT("The coil spring is orange"), Spring.R > 0.9f && Spring.G > 0.08f && Spring.G < 0.3f && Spring.B < 0.05f);
 	}
 	TestTrue(TEXT("The crankset turns in the bottom bracket"), Bike->GetCrankset()->GetAttachParent() == Bike->GetBottomBracketPart());
 	TestTrue(TEXT("The pedals bolt to the crankset"), Bike->GetPedal(true)->GetAttachParent() == Bike->GetCrankset() && Bike->GetPedal(false)->GetAttachParent() == Bike->GetCrankset());
