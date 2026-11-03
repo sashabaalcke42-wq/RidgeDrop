@@ -391,7 +391,7 @@ bool FRidgeAssemblyCranksTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// Test motion: the cranks follow the rear wheel's spin, slower by the gear ratio (36 / 13 teeth).
+	// Test motion: the cranks follow the rear wheel's spin, slower by the gear ratio (32 / 11 teeth).
 	Bike->CrankAngle = 0.f;
 	Bike->UpdatePose();
 	ARidgeWheel* Rear = Bike->GetRearWheel();
@@ -412,12 +412,142 @@ bool FRidgeAssemblyCranksTest::RunTest(const FString& Parameters)
 		WheelTurned += FMath::UnwindDegrees(Rear->GetSpinAngle() - Last);
 		Last = Rear->GetSpinAngle();
 	}
-	const float Expected = WheelTurned * 13.f / 36.f;
+	const float Expected = WheelTurned * 11.f / 32.f;
 	AddInfo(FString::Printf(TEXT("Gear ratio %.2f: wheel turned %.0f deg, cranks %.1f deg (expected %.1f)"), Bike->GetGearRatio(), WheelTurned, Bike->GetCurrentCrankAngle(), Expected));
-	TestTrue(TEXT("Gear ratio is 36 / 13"), FMath::IsNearlyEqual(Bike->GetGearRatio(), 36.f / 13.f, 1e-4f));
+	TestTrue(TEXT("Gear ratio is 32 / 11"), FMath::IsNearlyEqual(Bike->GetGearRatio(), 32.f / 11.f, 1e-4f));
 	TestTrue(TEXT("The wheel turned during the test"), WheelTurned > 100.f);
 	TestTrue(TEXT("Test motion turns the cranks by the wheel's turn over the gear ratio"), FMath::IsNearlyEqual(Bike->GetCurrentCrankAngle(), Expected, 0.5f));
 	TestTrue(TEXT("Test motion leaves the crank setting alone"), Bike->CrankAngle == 0.f);
+	return true;
+}
+
+namespace RidgeBikeAssemblyTest
+{
+	/** Distance in the side plane (ignoring Y, across the bike). */
+	float SideDistance(const FVector& A, const FVector& B)
+	{
+		return FVector(A.X - B.X, 0.f, A.Z - B.Z).Size();
+	}
+
+	/** The rear axle in the bike's own space. */
+	FVector RearAxleInBike(const ARidgeBikeAssembly& Bike)
+	{
+		return Bike.GetActorTransform().InverseTransformPosition(Bike.GetRearAxleLocation());
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyChainTest, "RidgeDrop.Assembly.ChainRunsRoundTheDrivetrain",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyChainTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	const int32 Links = Bike->GetChainLinkCount();
+	AddInfo(FString::Printf(TEXT("Chain: %d links (%.1f cm), chainring %.2f cm, cog %.2f cm, pulleys %.2f cm pitch radius"),
+		Links, Links * 1.27f, Bike->GetChainringRadius(), Bike->GetRearCogRadius(), Bike->GetPulleyRadius()));
+	TestTrue(TEXT("A whole, even number of links (a chain joins an inner link to an outer one)"), Links > 0 && Links % 2 == 0);
+	TestTrue(TEXT("A DH-length chain (90 to 130 links)"), Links >= 90 && Links <= 130);
+	TestEqual(TEXT("One roller per link"), Bike->GetChainRollers()->GetInstanceCount(), Links);
+	TestEqual(TEXT("Outer plates on every other link"), Bike->GetChainOuterPlates()->GetInstanceCount(), Links / 2);
+	TestEqual(TEXT("Inner plates on the rest"), Bike->GetChainInnerPlates()->GetInstanceCount(), Links / 2);
+
+	// The chain never stretches: through the whole travel the path stays the chain's length, the derailleur cage
+	// swinging to take up the slack, and every link stays one pitch (half an inch) long.
+	const float RingRadius = Bike->GetChainringRadius();
+	const float CogRadius = Bike->GetRearCogRadius();
+	float CageAtRest = 0.f;
+	float CageAtFull = 0.f;
+	for (const float Rear : { 0.f, 0.5f, 1.f })
+	{
+		Bike->RearCompression = Rear;
+		Bike->UpdatePose();
+		const TArray<FVector>& Pins = Bike->GetChainPins();
+		const FVector Axle = RearAxleInBike(*Bike);
+		float Shortest = 100.f;
+		float Longest = 0.f;
+		int32 OnRing = 0;
+		int32 OnCog = 0;
+		float DeepestIntoRing = 0.f;
+		float DeepestIntoCog = 0.f;
+		for (int32 Index = 0; Index < Pins.Num(); ++Index)
+		{
+			const float Link = FVector::Dist(Pins[Index], Pins[(Index + 1) % Pins.Num()]);
+			Shortest = FMath::Min(Shortest, Link);
+			Longest = FMath::Max(Longest, Link);
+			const float FromRing = SideDistance(Pins[Index], FVector::ZeroVector);
+			const float FromCog = SideDistance(Pins[Index], Axle);
+			OnRing += FMath::IsNearlyEqual(FromRing, RingRadius, 0.02f);
+			OnCog += FMath::IsNearlyEqual(FromCog, CogRadius, 0.02f);
+			DeepestIntoRing = FMath::Max(DeepestIntoRing, RingRadius - FromRing);
+			DeepestIntoCog = FMath::Max(DeepestIntoCog, CogRadius - FromCog);
+		}
+		AddInfo(FString::Printf(TEXT("Rear %.0f%%: path %.2f cm, cage %.1f deg, links %.3f to %.3f cm, %d pins on the chainring, %d on the cog"),
+			Rear * 100.f, Bike->GetChainPathLength(), Bike->GetDerailleurCageAngle(), Shortest, Longest, OnRing, OnCog));
+		TestTrue(FString::Printf(TEXT("Chain path is the chain's length at %.0f%% travel"), Rear * 100.f), FMath::IsNearlyEqual(Bike->GetChainPathLength(), Links * 1.27f, 0.02f));
+		TestTrue(FString::Printf(TEXT("Every link one pitch long at %.0f%% travel"), Rear * 100.f), Shortest > 1.24f && Longest < 1.275f);
+		TestTrue(TEXT("The chain wraps the chainring"), OnRing >= 12);
+		TestTrue(TEXT("The chain wraps the cog"), OnCog >= 4);
+		TestTrue(TEXT("No pin inside the chainring or the cog"), DeepestIntoRing < 0.02f && DeepestIntoCog < 0.02f);
+		(Rear == 0.f ? CageAtRest : CageAtFull) = Bike->GetDerailleurCageAngle();
+	}
+	AddInfo(FString::Printf(TEXT("The cage swings %.1f deg through the travel (chain growth)"), CageAtFull - CageAtRest));
+	TestTrue(TEXT("The cage takes up the chain as the rear end moves"), FMath::Abs(CageAtFull - CageAtRest) > 0.2f);
+	Bike->RearCompression = 0.f;
+	Bike->UpdatePose();
+
+	// The upper pulley sits just below the cog, in the cog's plane.
+	const float Gap = SideDistance(Bike->GetActorTransform().InverseTransformPosition(Bike->GetUpperPulley()->GetComponentLocation()), RearAxleInBike(*Bike)) - CogRadius - Bike->GetPulleyRadius();
+	AddInfo(FString::Printf(TEXT("Gap between the cog and the upper pulley: %.2f cm"), Gap));
+	TestTrue(TEXT("Upper pulley 5 mm below the cog"), FMath::IsNearlyEqual(Gap, 0.5f, 0.01f));
+
+	// Turning the cranks a tooth's worth (11.25 degrees on 32 teeth) moves every pin on by one link; the pulleys turn a
+	// tooth too, the upper one the other way.
+	const TArray<FVector> Before = Bike->GetChainPins();
+	Bike->CrankAngle = 360.f / 32.f;
+	Bike->UpdatePose();
+	const TArray<FVector>& After = Bike->GetChainPins();
+	float Worst = 0.f;
+	for (int32 Index = 0; Index < Links; ++Index)
+	{
+		Worst = FMath::Max(Worst, FVector::Dist(After[Index], Before[(Index + 1) % Links]));
+	}
+	AddInfo(FString::Printf(TEXT("After one tooth of crank turn, pins are within %.3f cm of the next pin's old place"), Worst));
+	TestTrue(TEXT("Turning the cranks pulls the chain round"), Worst < 0.01f);
+	TestTrue(TEXT("The lower pulley turns like the wheels"), FMath::IsNearlyEqual(Bike->GetLowerPulley()->GetRelativeRotation().Pitch, -30.f, 0.1f));
+	TestTrue(TEXT("The upper pulley turns the other way"), FMath::IsNearlyEqual(Bike->GetUpperPulley()->GetRelativeRotation().Pitch, 30.f, 0.1f));
+
+	// The cassette turns with the rear wheel.
+	if (Bike->HasReferenceModel())
+	{
+		bool bOnWheel = Bike->GetCassetteParts().Num() >= 2;
+		for (const UStaticMeshComponent* Part : Bike->GetCassetteParts())
+		{
+			bOnWheel &= Part->GetAttachParent() == Bike->GetRearWheel()->GetSpin();
+		}
+		TestTrue(TEXT("The cassette spins with the rear wheel"), bOnWheel);
+		const TArray<TObjectPtr<UStaticMeshComponent>>& Parts = Bike->GetReferenceParts();
+		auto CountOn = [&Parts](const USceneComponent* Pivot) { return Parts.FilterByPredicate([Pivot](const UStaticMeshComponent* Part) { return Part->GetAttachParent() == Pivot; }).Num(); };
+		TestTrue(TEXT("The derailleur's pulleys and cage are on their pivots"), CountOn(Bike->GetUpperPulley()) == 1 && CountOn(Bike->GetLowerPulley()) == 1 && CountOn(Bike->GetDerailleurCage()) == 2);
+	}
+
+	// Shifting to the biggest cog: the derailleur moves in towards the wheel and out from the axle, the chain gets
+	// longer (a real chain is sized for the biggest cog) and the gear gets lower.
+	const float SmallCogPulleyY = Bike->GetUpperPulley()->GetComponentLocation().Y;
+	Bike->CrankAngle = 0.f;
+	Bike->RearCogTeeth = 25;
+	Bike->RerunConstructionScripts();
+	const float BigGap = SideDistance(Bike->GetActorTransform().InverseTransformPosition(Bike->GetUpperPulley()->GetComponentLocation()), RearAxleInBike(*Bike)) - Bike->GetRearCogRadius() - Bike->GetPulleyRadius();
+	AddInfo(FString::Printf(TEXT("On 25 teeth: %d links, ratio %.2f, gap %.2f cm, derailleur %.2f cm further in"),
+		Bike->GetChainLinkCount(), Bike->GetGearRatio(), BigGap, SmallCogPulleyY - Bike->GetUpperPulley()->GetComponentLocation().Y));
+	TestTrue(TEXT("Still 5 mm below the big cog"), FMath::IsNearlyEqual(BigGap, 0.5f, 0.01f));
+	TestTrue(TEXT("The derailleur moves in to the big cog"), SmallCogPulleyY - Bike->GetUpperPulley()->GetComponentLocation().Y > 1.f);
+	TestTrue(TEXT("A longer chain for the big cog"), Bike->GetChainLinkCount() > Links);
+	TestTrue(TEXT("Chain path still the chain's length"), FMath::IsNearlyEqual(Bike->GetChainPathLength(), Bike->GetChainLinkCount() * 1.27f, 0.02f));
 	return true;
 }
 
@@ -550,6 +680,12 @@ bool FRidgeAssemblyRebuildTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("No greybox wheel showing after a rebuild"), Wheel->GetTyre()->IsVisible());
 	}
 	TestTrue(TEXT("The frame and links are still there after a rebuild"), Bike->GetReferenceParts().Num() > 60);
+	bool bCassetteOnWheel = Bike->GetCassetteParts().Num() > 0;
+	for (const UStaticMeshComponent* Part : Bike->GetCassetteParts())
+	{
+		bCassetteOnWheel &= IsValid(Part) && Part->GetAttachParent() == Bike->GetRearWheel()->GetSpin();
+	}
+	TestTrue(TEXT("The cassette is still on the rear wheel after a rebuild"), bCassetteOnWheel);
 	return true;
 }
 

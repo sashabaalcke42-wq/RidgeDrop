@@ -8,7 +8,7 @@ Unreal: explain each step in plain words, work in small testable steps, and give
 - `Source/RidgeDrop/`: the C++ module.
   - `RidgeBike`: riding physics pawn.
   - `RidgeWheel`: wheel, spokes and rotor.
-  - `RidgeBikeAssembly`: the visual bike: frame, linkage, fork, coil/air shock.
+  - `RidgeBikeAssembly`: the visual bike: frame, linkage, fork, coil/air shock, drivetrain (cranks, pedals, our own chain, derailleur, cassette).
   - `RidgeBikeGameMode`.
   - `*Tests.cpp`: automation tests under `RidgeDrop.*`.
 - `Content/Maps/Test/`:
@@ -58,7 +58,14 @@ All of these are run from the project folder.
 - `check.ps1 -Shots` on the home PC: the editor renders slowly behind other windows, so only the first screenshots
   come reliably.
 
+- B6 (drivetrain, 3 Nov): cranks turn on `CrankSpindle` and the pedals stay level (`CrankAngle`). Our own chain:
+  112 whole links on a path round the chainring (32T, the model's ring), the cog (`RearCogTeeth`, 11 to 25) and both
+  derailleur pulleys. The derailleur sits 5 mm below the chosen cog, and its cage swings to keep the chain length
+  (0.7 deg over full travel). The cassette spins with the rear wheel. In test motion the cranks follow the rear wheel's
+  spin over the gear ratio. `check.ps1 -Shots` now takes 5 drivetrain shots first; on this PC the shot names can be
+  paired with the wrong pictures, so look at the pictures themselves.
+
 ## Next
 
 1. B5c polish (optional): smooth lathe shapes for the shock.
-2. B6: drivetrain. Wait for the owner's go-ahead.
+2. B7: brakes (levers, calipers). Wait for the owner's go-ahead.

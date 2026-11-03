@@ -1,5 +1,5 @@
-# Play check for Scripts/check.ps1. Opens L_BikeWorkshop, optionally takes screenshots of the shock (coil and air,
-# at rest and full compression), then plays, switches the shock to air and back as the T key does, stops Play (as Esc
+# Play check for Scripts/check.ps1. Opens L_BikeWorkshop, optionally takes screenshots of the drivetrain and the shock
+# (coil and air, at rest and full compression), then plays, switches the shock to air and back as the T key does, stops Play (as Esc
 # does) and quits. Nothing is saved. check.ps1 reads the log between the CHECK markers for warnings.
 # Run: UnrealEditor.exe RidgeDrop.uproject -ExecCmds="py C:/path/Scripts/play_check.py shots"   ("shots" is optional)
 import os
@@ -38,7 +38,19 @@ RIGHT = (unreal.Vector(5.6, 62, 56), unreal.Rotator(pitch=-3, yaw=-90, roll=0))
 ANGLE = (unreal.Vector(48, -58, 80), unreal.Rotator(pitch=-22, yaw=128, roll=0))
 # Close up on the reservoir and the upper link, from the left and a little in front.
 CLOSE = (unreal.Vector(14, -26, 64.3), unreal.Rotator(pitch=-8.5, yaw=103.2, roll=0))
+# The drivetrain (B6) from the right: the whole chain, the derailleur and chainring close up, and from behind.
+DRIVE = (unreal.Vector(-22, 80, 36), unreal.Rotator(pitch=-2, yaw=-90, roll=0))
+DERAILLEUR = (unreal.Vector(-40, 30, 31), unreal.Rotator(pitch=-5, yaw=-100, roll=0))
+CHAINRING = (unreal.Vector(3, 32, 40), unreal.Rotator(pitch=-8, yaw=-95, roll=0))
+REAR_ANGLE = (unreal.Vector(-85, 45, 55), unreal.Rotator(pitch=-24, yaw=-44, roll=0))
+# Name, shock, rear compression, camera and (drivetrain shots) crank angle. The drivetrain ones go first: on the home PC
+# only the first few screenshots come reliably.
 SHOTS = [
+    ("drive_right_rest", "COIL", 0.0, DRIVE, 30.0),
+    ("drive_right_full", "COIL", 1.0, DRIVE, 30.0),
+    ("derailleur_close", "COIL", 0.0, DERAILLEUR, 30.0),
+    ("chainring_close", "COIL", 0.0, CHAINRING, 30.0),
+    ("drive_rear_angle", "COIL", 0.0, REAR_ANGLE, 30.0),
     ("air_left_rest", "AIR", 0.0, LEFT),
     ("air_left_full", "AIR", 1.0, LEFT),
     ("air_right_full", "AIR", 1.0, RIGHT),
@@ -57,10 +69,12 @@ def game_bike():
 
 
 def shoot():
-    name, kind, rear, cam = SHOTS[state["i"]]
+    name, kind, rear, cam = SHOTS[state["i"]][:4]
+    crank = SHOTS[state["i"]][4] if len(SHOTS[state["i"]]) > 4 else 0.0
     if state["phase"] == "pose":
         bike.set_shock_type(getattr(unreal.RidgeShockType, kind))
         bike.set_editor_property("rear_compression", rear)
+        bike.set_editor_property("crank_angle", crank)
         bike.update_pose()
         ues.set_level_viewport_camera_info(cam[0], cam[1])
         state["phase"], state["wait"] = "shoot", 40
@@ -82,6 +96,7 @@ def play():
     if t == 1:
         bike.set_shock_type(unreal.RidgeShockType.COIL)
         bike.set_editor_property("rear_compression", 0.0)
+        bike.set_editor_property("crank_angle", 0.0)
         bike.update_pose()
     elif t == 30:
         unreal.log("CHECK begin play")
