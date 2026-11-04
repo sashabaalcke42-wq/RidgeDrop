@@ -536,6 +536,12 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	FrontWheel->SetupAttachment(FrontWheelPart);
 	FrontWheel->SetChildActorClass(ARidgeWheel::StaticClass());
 
+	// A rotor bolted to each wheel's hub; it turns with the wheel (SpinRotors).
+	FrontRotor = CreateDefaultSubobject<URidgeRotor>(TEXT("FrontRotor"));
+	FrontRotor->SetupAttachment(FrontWheelPart);
+	RearRotor = CreateDefaultSubobject<URidgeRotor>(TEXT("RearRotor"));
+	RearRotor->SetupAttachment(RearWheelPart);
+
 	// The shock part: its body hangs from the frame mount and points at the lower link mount; its lower eye slides
 	// along that line, and the spring between them squashes.
 	Shock = CreateDefaultSubobject<URidgeShock>(TEXT("Shock"));
@@ -896,6 +902,8 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 	bHasMotionHistory = true;
 	Chain->Simulate(DeltaSeconds, GetActorTransform().InverseTransformVectorNoScale(FVector(0.f, 0.f, -980.f) - Accel));
 
+	SpinRotors();
+
 	// The hoses move with their levers, clips and calipers, swing a little, and get pushed aside by anything solid.
 	FrontHose->Simulate(DeltaSeconds);
 	RearHose->Simulate(DeltaSeconds);
@@ -905,6 +913,7 @@ void ARidgeBikeAssembly::UpdatePose()
 {
 	ApplyPose(SteerAngle, ForkCompression, RearCompression, CrankAngle);
 	ApplyBrakes(FrontBrake, RearBrake);
+	SpinRotors();
 	SettleHoses();
 }
 
@@ -1601,7 +1610,7 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 				{
 					FVector Out = Info.Bounds.GetCenter() - RimBounds[Index].GetCenter();
 					Out.X = 0.f;
-					const float Diameter = Index == 0 ? FrontRotorDiameter : RearRotorDiameter;
+					const float Diameter = GetRotorDiameter(Index == 0);
 					Adjust.SetTranslation(Out.GetSafeNormal() * 0.5f * (Diameter - RotorBounds[Index].GetSize().Z));
 				}
 			}
@@ -1710,11 +1719,19 @@ void ARidgeBikeAssembly::AttachWheelParts(ARidgeWheel* Wheel)
 	// The model's wheels are about 25% too big. Shrink each one about its axle to our tyre size, keeping its width,
 	// size its rotor to the rotor setting, and fix it all to the wheel's spinning part so it turns with it.
 	const float Size = 2.f * (Wheel->TyreMajorRadius + Wheel->TyreMinorRadius) / Rim.GetSize().Z;
-	const float RotorSize = Rotor.IsValid ? (bFront ? FrontRotorDiameter : RearRotorDiameter) / Rotor.GetSize().Z : 1.f;
+	// The model's rotor is replaced by our rotor part, set in the model rotor's plane.
+	if (Rotor.IsValid)
+	{
+		GetRotor(bFront)->SetRelativeLocation(FVector(0.f, Rotor.GetCenter().X - Rim.GetCenter().X, 0.f));
+	}
 	const FRotator QuarterTurn(0.f, 90.f, 0.f);
 	for (const TPair<UStaticMesh*, bool>& Entry : Meshes)
 	{
-		const FVector Scale = Entry.Value ? FVector(1.f, RotorSize, RotorSize) : FVector(1.f, Size, Size);
+		if (Entry.Value)
+		{
+			continue;
+		}
+		const FVector Scale(1.f, Size, Size);
 		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
 		Part->CreationMethod = EComponentCreationMethod::UserConstructionScript;
 		Part->SetStaticMesh(Entry.Key);
@@ -1979,7 +1996,12 @@ void ARidgeBikeAssembly::StepSuspension(float DeltaSeconds, float GroundFront, f
 float ARidgeBikeAssembly::GetBrakeTorque(bool bFront) const
 {
 	// Two pads, one each side of the rotor, grip it a centimetre in from its edge.
-	const float PadRadius = 0.01f * (0.5f * (bFront ? FrontRotorDiameter : RearRotorDiameter) - 1.f);
+	const URidgeRotor* Rotor = GetRotor(bFront);
+	if (!Rotor->IsOnBike())
+	{
+		return 0.f;   // nothing for the pads to grip
+	}
+	const float PadRadius = 0.01f * (0.5f * Rotor->Diameter - 0.5f * Rotor->TrackWidth);
 	const URidgeBrakeLever* Lever = GetBrakeLever(bFront);
 	// Without the lever or its hose there is nothing to push the oil to the caliper.
 	if (!Lever->IsOnBike() || !GetBrakeHose(bFront)->IsOnBike())
@@ -2012,6 +2034,17 @@ void ARidgeBikeAssembly::BuildSprockets()
 		return Part;
 	};
 	OurChainring = Make(Crankset, Crankset->ChainringTeeth, 0.22f, 2.2f, DarkMaterial);
+	for (URidgeRotor* Rotor : { FrontRotor.Get(), RearRotor.Get() })
+	{
+		UStaticMeshComponent* Disc = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+		Disc->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+		Disc->SetStaticMesh(RidgeMakeRotorMesh(Rotor->Diameter, Rotor->TrackWidth, Rotor->Thickness, Rotor->Arms));
+		Disc->SetupAttachment(Rotor);
+		MakeVisualOnly(Disc);
+		Disc->SetMaterial(0, MetalMaterial);
+		Disc->RegisterComponent();
+		HoseVisuals.Add(Disc);
+	}
 	OurCogs.Reset();
 	for (const int32 Teeth : Cassette->CogTeeth)
 	{
@@ -2283,4 +2316,17 @@ bool ARidgeBikeAssembly::IsPartShown(const USceneComponent* Piece) const
 		}
 	}
 	return true;
+}
+
+void ARidgeBikeAssembly::SpinRotors()
+{
+	// Each rotor turns with its wheel, the way the wheel's own spinning part does.
+	if (const ARidgeWheel* Wheel = GetFrontWheel())
+	{
+		FrontRotor->SetRelativeRotation(FRotator(-Wheel->GetSpinAngle(), 0.f, 0.f));
+	}
+	if (const ARidgeWheel* Wheel = GetRearWheel())
+	{
+		RearRotor->SetRelativeRotation(FRotator(-Wheel->GetSpinAngle(), 0.f, 0.f));
+	}
 }

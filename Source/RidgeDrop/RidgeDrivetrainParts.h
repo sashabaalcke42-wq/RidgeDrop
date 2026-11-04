@@ -13,6 +13,9 @@ RIDGEDROP_API UStaticMesh* RidgeMakeSprocketMesh(int32 Teeth, float Thickness, f
 /** A rounded plate Length between its two end centres (like a big chain plate), for the derailleur's cage. */
 RIDGEDROP_API UStaticMesh* RidgeMakeCagePlateMesh(float Length, float Height, float Waist, float Thickness);
 
+/** Our own one-piece disc brake rotor: bolt centre, arms, carrier ring and braking track, in X-Z, Thickness thick. */
+RIDGEDROP_API UStaticMesh* RidgeMakeRotorMesh(float Diameter, float TrackWidth, float Thickness, int32 Arms);
+
 /**
  * The bottom bracket: the bearings in the frame's shell that the crankset's spindle turns in. Bolted into the frame at
  * the bottom bracket; the crankset hangs off it.

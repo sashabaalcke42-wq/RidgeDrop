@@ -458,7 +458,7 @@ bool FRidgeAssemblyPartsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Bottom bracket, crankset and both pedals are parts"), Parts.Num() >= 4);
 
 	// The fork, shock, handlebar, both wheels and both brake levers are parts too, each on its own mount with its model meshes on it.
-	TestTrue(TEXT("16 parts in all"), Parts.Num() == 16);
+	TestTrue(TEXT("18 parts in all"), Parts.Num() == 18);
 	TestTrue(TEXT("The fork turns with the steering, and its lowers slide on it"), Bike->GetFork()->GetAttachParent() == Bike->GetSteeringPivot() && Bike->GetForkSlider()->GetAttachParent() == Bike->GetFork());
 	TestTrue(TEXT("The handlebar turns with the steering"), Bike->GetHandlebar()->GetAttachParent() == Bike->GetSteeringPivot());
 	TestTrue(TEXT("The front wheel hangs off its wheel part on the fork lowers"), Bike->GetWheelPart(true)->GetAttachParent() == Bike->GetForkSlider()
@@ -1843,7 +1843,9 @@ bool FRidgeAssemblyBrakingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Braking never turns a wheel backwards"), Bike->BrakeWheel(true, 1.f, 1.f), 0.f);
 
 	// A bigger rotor brakes harder for the same pull.
-	Bike->FrontRotorDiameter = 22.f;
+	TestTrue(TEXT("Swap to a 220 mm rotor"), Bike->SwapPart(Bike->GetRotor(true), TEXT("Talus Gravity 220 rotor")));
+	Bike->FrontBrake = 1.f;
+	Bike->UpdatePose();
 	TestTrue(TEXT("A bigger rotor gives more torque"), Bike->GetBrakeTorque(true) > FullTorque);
 	return true;
 }

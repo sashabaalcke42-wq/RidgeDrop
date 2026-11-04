@@ -52,8 +52,26 @@ namespace RidgePartCatalogue
 			{ ERidgePartType::Wheel, TEXT("Northline Carbon DH wheel 27.5"), TEXT("Northline"), 1650.f,
 				{ { TEXT("Inertia"), TEXT("0.17") } } },
 
+			{ ERidgePartType::Rotor, TEXT("Talus Gravity 203 rotor"), TEXT("Talus Components"), 205.f,
+				{ { TEXT("Diameter"), TEXT("20.3") }, { TEXT("Arms"), TEXT("6") } } },
+			{ ERidgePartType::Rotor, TEXT("Talus Gravity 220 rotor"), TEXT("Talus Components"), 245.f,
+				{ { TEXT("Diameter"), TEXT("22") }, { TEXT("Arms"), TEXT("6") } } },
+			{ ERidgePartType::Rotor, TEXT("Kessel Floater 200 rotor"), TEXT("Kessel"), 190.f,
+				{ { TEXT("Diameter"), TEXT("20") }, { TEXT("Arms"), TEXT("5") } } },
+			{ ERidgePartType::Rotor, TEXT("Northline Trail 180 rotor"), TEXT("Northline"), 150.f,
+				{ { TEXT("Diameter"), TEXT("18") }, { TEXT("Arms"), TEXT("5") }, { TEXT("TrackWidth"), TEXT("1.5") } } },
+
 			{ ERidgePartType::Crankset, TEXT("Talus Grit DH crankset"), TEXT("Talus Components"), 820.f,
 				{ { TEXT("CrankLength"), TEXT("16.5") }, { TEXT("ChainringTeeth"), TEXT("32") } } },
+			{ ERidgePartType::Rotor, TEXT("Talus Gravity 203 rotor"), TEXT("Talus Components"), 205.f,
+				{ { TEXT("Diameter"), TEXT("20.3") }, { TEXT("Arms"), TEXT("6") } } },
+			{ ERidgePartType::Rotor, TEXT("Talus Gravity 220 rotor"), TEXT("Talus Components"), 245.f,
+				{ { TEXT("Diameter"), TEXT("22") }, { TEXT("Arms"), TEXT("6") } } },
+			{ ERidgePartType::Rotor, TEXT("Kessel Floater 200 rotor"), TEXT("Kessel"), 190.f,
+				{ { TEXT("Diameter"), TEXT("20") }, { TEXT("Arms"), TEXT("5") } } },
+			{ ERidgePartType::Rotor, TEXT("Northline Trail 180 rotor"), TEXT("Northline"), 150.f,
+				{ { TEXT("Diameter"), TEXT("18") }, { TEXT("Arms"), TEXT("5") }, { TEXT("TrackWidth"), TEXT("1.5") } } },
+
 			{ ERidgePartType::Crankset, TEXT("Kessel Tall DH crankset 170 34T"), TEXT("Kessel"), 860.f,
 				{ { TEXT("CrankLength"), TEXT("17") }, { TEXT("ChainringTeeth"), TEXT("34") } } },
 

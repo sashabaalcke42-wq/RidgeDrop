@@ -162,6 +162,33 @@ private:
 };
 
 /**
+ * A disc brake rotor, bolted to its wheel's hub (6 bolts) and turning with it. Its size sets where the caliper sits
+ * and how much braking a squeeze of the lever gives.
+ */
+UCLASS(ClassGroup = (Ridge), meta = (BlueprintSpawnableComponent))
+class RIDGEDROP_API URidgeRotor : public URidgePart
+{
+	GENERATED_BODY()
+
+public:
+	URidgeRotor();
+
+	/** Diameter (cm). DH bikes run 20 to 22. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rotor", meta = (ClampMin = "14", ClampMax = "23"))
+	float Diameter = 20.3f;
+
+	/** Width of the braking track the pads grip, and its thickness (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rotor", meta = (ClampMin = "1", ClampMax = "2.5"))
+	float TrackWidth = 1.65f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rotor", meta = (ClampMin = "0.15", ClampMax = "0.3"))
+	float Thickness = 0.23f;
+
+	/** Arms from the bolt centre out to the track. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rotor", meta = (ClampMin = "3", ClampMax = "8"))
+	int32 Arms = 6;
+};
+/**
  * A wheel's mount at its axle: the part a shop would sell (rim, hub, spokes, tyre). The wheel itself (ARidgeWheel)
  * hangs off it and spins; its size is the wheel's own setting.
  */

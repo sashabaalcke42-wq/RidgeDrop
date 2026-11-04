@@ -256,6 +256,118 @@ UStaticMesh* RidgeMakeSprocketMesh(int32 Teeth, float Thickness, float InnerRadi
 	return Sprocket;
 }
 
+UStaticMesh* RidgeMakeRotorMesh(float Diameter, float TrackWidth, float Thickness, int32 Arms)
+{
+	static TMap<FString, TStrongObjectPtr<UStaticMesh>> Made;
+	const FString Key = FString::Printf(TEXT("Rotor_%.0f_%.0f_%.0f_%d"), 10.f * Diameter, 10.f * TrackWidth, 100.f * Thickness, Arms);
+	if (const TStrongObjectPtr<UStaticMesh>* Found = Made.Find(Key))
+	{
+		if (Found->IsValid())
+		{
+			return Found->Get();
+		}
+	}
+	// Measured from a 203 mm one-piece DH rotor: a 6-bolt centre (bolts on a 44 mm circle) from 16 to 31 mm out, arms
+	// out to a ring at 56-63 mm, a second set of arms between them out to the braking track, and the track itself.
+	// Everything is in the X-Z plane, a flat plate Thickness thick across Y.
+	TArray<TArray<FVector2f>> Pieces;
+	auto Ring = [&Pieces](float Inner, float Outer, int32 Segments)
+	{
+		for (int32 Segment = 0; Segment < Segments; ++Segment)
+		{
+			const float A = 2.f * PI * Segment / Segments;
+			const float B = 2.f * PI * (Segment + 1) / Segments;
+			Pieces.Add({ FVector2f(Inner * FMath::Cos(A), Inner * FMath::Sin(A)), FVector2f(Outer * FMath::Cos(A), Outer * FMath::Sin(A)),
+				FVector2f(Outer * FMath::Cos(B), Outer * FMath::Sin(B)), FVector2f(Inner * FMath::Cos(B), Inner * FMath::Sin(B)) });
+		}
+	};
+	auto Arm = [&Pieces](float At, float From, float To, float WidthFrom, float WidthTo, float Sweep)
+	{
+		// A tapering arm, swept round a little as it goes out (as real rotor arms are).
+		const FVector2f InDir(FMath::Cos(At), FMath::Sin(At));
+		const FVector2f OutDir(FMath::Cos(At + Sweep), FMath::Sin(At + Sweep));
+		const FVector2f InSide(-InDir.Y, InDir.X);
+		const FVector2f OutSide(-OutDir.Y, OutDir.X);
+		Pieces.Add({ InDir * From - InSide * (0.5f * WidthFrom), OutDir * To - OutSide * (0.5f * WidthTo),
+			OutDir * To + OutSide * (0.5f * WidthTo), InDir * From + InSide * (0.5f * WidthFrom) });
+	};
+	const float Outer = 0.5f * Diameter;
+	const float TrackInner = Outer - TrackWidth;
+	const float Spider = FMath::Min(5.6f, TrackInner - 1.5f);
+	Ring(1.6f, 3.1f, 36);
+	Ring(Spider, Spider + 0.7f, 48);
+	Ring(TrackInner, Outer, 96);
+	Arms = FMath::Max(Arms, 3);
+	for (int32 Index = 0; Index < Arms; ++Index)
+	{
+		const float At = 2.f * PI * Index / Arms;
+		Arm(At, 2.9f, Spider + 0.2f, 1.3f, 0.8f, 0.25f);
+		Arm(At + PI / Arms, Spider + 0.5f, TrackInner + 0.2f, 0.9f, 0.7f, 0.2f);
+	}
+
+	FMeshDescription Mesh;
+	FStaticMeshAttributes Attributes(Mesh);
+	Attributes.Register();
+	TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
+	TVertexInstanceAttributesRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+	TVertexInstanceAttributesRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+	UVs.SetNumChannels(1);
+	const FPolygonGroupID Group = Mesh.CreatePolygonGroup();
+	Attributes.GetPolygonGroupMaterialSlotNames()[Group] = TEXT("Rotor");
+	auto Corner = [&](const FVector3f& Position, const FVector3f& Normal)
+	{
+		const FVertexID Vertex = Mesh.CreateVertex();
+		Positions[Vertex] = Position;
+		const FVertexInstanceID Instance = Mesh.CreateVertexInstance(Vertex);
+		Normals[Instance] = Normal;
+		UVs.Set(Instance, 0, FVector2f(Position.X, Position.Z));
+		return Instance;
+	};
+	auto Triangle = [&](FVertexInstanceID A, FVertexInstanceID B, FVertexInstanceID C)
+	{
+		Mesh.CreateTriangle(Group, { A, B, C });
+		Mesh.CreateTriangle(Group, { A, C, B });
+	};
+	const float Half = 0.5f * Thickness;
+	for (const TArray<FVector2f>& Piece : Pieces)
+	{
+		// Each piece is a flat four-sided plate: both faces, and its edges.
+		for (const float Side : { -1.f, 1.f })
+		{
+			const FVector3f Normal(0.f, Side, 0.f);
+			FVertexInstanceID Ids[4];
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				Ids[Index] = Corner(FVector3f(Piece[Index].X, Half * Side, Piece[Index].Y), Normal);
+			}
+			Triangle(Ids[0], Ids[1], Ids[2]);
+			Triangle(Ids[0], Ids[2], Ids[3]);
+		}
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const FVector2f& A = Piece[Index];
+			const FVector2f& B = Piece[(Index + 1) % 4];
+			const FVector2f Edge = B - A;
+			const FVector3f Normal = FVector3f(Edge.Y, 0.f, -Edge.X).GetSafeNormal();
+			const FVertexInstanceID A0 = Corner(FVector3f(A.X, -Half, A.Y), Normal);
+			const FVertexInstanceID A1 = Corner(FVector3f(A.X, Half, A.Y), Normal);
+			const FVertexInstanceID B0 = Corner(FVector3f(B.X, -Half, B.Y), Normal);
+			const FVertexInstanceID B1 = Corner(FVector3f(B.X, Half, B.Y), Normal);
+			Triangle(A0, B0, B1);
+			Triangle(A0, B1, A1);
+		}
+	}
+	UStaticMesh* Rotor = NewObject<UStaticMesh>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UStaticMesh::StaticClass(), FName(*Key)), RF_Transient);
+	Rotor->GetStaticMaterials().Add(FStaticMaterial(nullptr, TEXT("Rotor")));
+	UStaticMesh::FBuildMeshDescriptionsParams Params;
+	Params.bBuildSimpleCollision = false;
+	Params.bFastBuild = true;
+	Params.bAllowCpuAccess = true;
+	Rotor->BuildFromMeshDescriptions({ &Mesh }, Params);
+	Made.Add(Key, TStrongObjectPtr<UStaticMesh>(Rotor));
+	return Rotor;
+}
+
 UStaticMesh* RidgeMakeCagePlateMesh(float Length, float Height, float Waist, float Thickness)
 {
 	return RidgeDrivetrainParts::MakePlateMesh(TEXT("CagePlate"), Height, Waist, Thickness, Length);

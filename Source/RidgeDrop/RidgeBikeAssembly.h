@@ -95,12 +95,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "0.95", ClampMax = "1.05"))
 	float FrameScale = 0.993f;
 
-	/** Brake rotor diameters (cm). The model's rotors are 181 mm; they are enlarged to these and the calipers moved out to match. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "14", ClampMax = "23"))
-	float FrontRotorDiameter = 20.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry", meta = (ClampMin = "14", ClampMax = "23"))
-	float RearRotorDiameter = 20.f;
+	/** Brake rotor diameter (cm), from the rotor fitted (the calipers are moved out from the model's 181 mm rotors to match). */
+	float GetRotorDiameter(bool bFront) const { return (bFront ? FrontRotor : RearRotor)->Diameter; }
+	URidgeRotor* GetRotor(bool bFront) const { return bFront ? FrontRotor : RearRotor; }
 
 	// --- Drivetrain (Bike step B6). The settings are the parts' own: crank length and chainring on the crankset, the
 	// gear on the cassette, the jockey wheels on the derailleur. ---
@@ -599,6 +596,9 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> RearCalipers;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeBrakeHose> FrontHose;
 	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeBrakeHose> RearHose;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeRotor> FrontRotor;
+	UPROPERTY(VisibleAnywhere, Category = "Bike|Parts") TObjectPtr<URidgeRotor> RearRotor;
+	void SpinRotors();
 	void BuildHoses();
 	void SettleHoses();
 	TArray<URidgeBrakeHose::FRoutePoint> HoseRoute(bool bFront) const;

@@ -66,3 +66,12 @@ URidgeWheelPart::URidgeWheelPart()
 	Maker = TEXT("Talus Components");
 	MassGrams = 2100.f;
 }
+
+URidgeRotor::URidgeRotor()
+{
+	PartType = ERidgePartType::Rotor;
+	PartName = TEXT("Talus Gravity 203 rotor");
+	StartAs(TEXT("Talus Gravity 203 rotor"));
+	Maker = TEXT("Talus Components");
+	MassGrams = 205.f;
+}
