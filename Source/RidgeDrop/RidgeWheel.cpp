@@ -82,6 +82,13 @@ ARidgeWheel::ARidgeWheel()
 	SpokeBlur->SetCastShadow(false);
 	SpokeBlur->SetVisibility(false);
 	RidgeWheel::MakeVisualOnly(SpokeBlur);
+
+	// The same for the tyre's tread: a smooth dark band just over the knobs.
+	TreadBlur = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("TreadBlur"));
+	TreadBlur->SetupAttachment(AxleCenter);
+	TreadBlur->SetCastShadow(false);
+	TreadBlur->SetVisibility(false);
+	RidgeWheel::MakeVisualOnly(TreadBlur);
 }
 
 void ARidgeWheel::OnConstruction(const FTransform& Transform)
@@ -101,6 +108,7 @@ void ARidgeWheel::OnConstruction(const FTransform& Transform)
 	BuildSpokes();
 	BuildTorus(Rim, RimMajorRadius, RimMinorRadius, TorusMajorSegments, TorusMinorSegments);
 	BuildTorus(Tyre, TyreMajorRadius, TyreMinorRadius, TorusMajorSegments, TorusMinorSegments);
+	BuildTorus(TreadBlur, TyreMajorRadius, TyreMinorRadius + 0.15f, TorusMajorSegments, TorusMinorSegments);
 	ApplyColours();
 	SetSpinAngle(SpinAngle);
 
@@ -336,6 +344,9 @@ void ARidgeWheel::UpdateSpokeBlur(float DeltaSeconds)
 		}
 		SpokeBlurMaterial = UMaterialInstanceDynamic::Create(Base, this);
 		SpokeBlur->SetMaterial(0, SpokeBlurMaterial);
+		TreadBlurMaterial = UMaterialInstanceDynamic::Create(Base, this);
+		TreadBlurMaterial->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.02f, 0.02f, 0.02f));
+		TreadBlur->SetMaterial(0, TreadBlurMaterial);
 	}
 	// The disc sits in the spokes' middle, from the hub out to where they meet the rim.
 	const FBox Bounds = SpokeBlur->GetStaticMesh() ? SpokeBlur->GetStaticMesh()->GetBoundingBox() : FBox(FVector(-50.f), FVector(50.f));
@@ -348,4 +359,9 @@ void ARidgeWheel::UpdateSpokeBlur(float DeltaSeconds)
 	SpokeBlur->SetVisibility(bSpokesWanted && Blur > 0.f);
 	// The spokes themselves go once the disc has mostly taken over.
 	Spokes->SetVisibility(bSpokesWanted && Blur < 0.6f);
+
+	// The knobs are closer together than the spokes, so their band starts at a lower speed, and covers them almost fully.
+	const float TreadSpeed = FMath::Clamp((FMath::Abs(SpinSpeed) - 0.5f * SpokeBlurStartSpeed) / FMath::Max(SpokeBlurFullSpeed - 0.5f * SpokeBlurStartSpeed, 1.f), 0.f, 1.f);
+	TreadBlurMaterial->SetScalarParameterValue(TEXT("Opacity"), 0.85f * TreadSpeed);
+	TreadBlur->SetVisibility(TreadSpeed > 0.f);
 }

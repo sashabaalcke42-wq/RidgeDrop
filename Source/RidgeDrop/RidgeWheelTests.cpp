@@ -404,6 +404,7 @@ bool FRidgeWheelSpokeBlurTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The wheel knows how fast it turns"), FMath::IsNearlyEqual(Wheel->GetSpinSpeed(), 90.f, 1.f));
 	TestTrue(TEXT("Slow: spokes show"), Wheel->GetSpokes()->IsVisible());
 	TestFalse(TEXT("Slow: no blur disc"), Wheel->GetSpokeBlur()->IsVisible());
+	TestFalse(TEXT("Slow: no tread band"), Wheel->GetTreadBlur()->IsVisible());
 
 	// Fast (about 25 km/h on a 29er): the spokes give way to the disc, which spans the spokes.
 	Wheel->TestSpinSpeedDegPerSec = 1000.f;
@@ -413,6 +414,7 @@ bool FRidgeWheelSpokeBlurTest::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("Fast: spokes give way"), Wheel->GetSpokes()->IsVisible());
 	TestTrue(TEXT("Fast: blur disc shows"), Wheel->GetSpokeBlur()->IsVisible());
+	TestTrue(TEXT("Fast: tread band shows, just over the tyre"), Wheel->GetTreadBlur()->IsVisible() && Wheel->GetTreadBlur()->Bounds.BoxExtent.Z > Wheel->TyreMajorRadius + Wheel->TyreMinorRadius);
 	TestTrue(TEXT("Fast: disc reaches the rim"), FMath::IsNearlyEqual(Wheel->GetSpokeBlur()->Bounds.BoxExtent.Z, Wheel->RimRadius, 1.f));
 	TestTrue(TEXT("Fast: disc has the see-through material"), Wheel->GetSpokeBlur()->GetMaterial(0) && Wheel->GetSpokeBlur()->GetMaterial(0)->GetBaseMaterial()->GetName() == TEXT("M_SpokeBlur"));
 	return true;

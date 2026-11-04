@@ -148,6 +148,8 @@ public:
 
 	/** The see-through disc that stands in for the spokes when the wheel spins fast, and how fast it spins (degrees a second). */
 	UStaticMeshComponent* GetSpokeBlur() const { return SpokeBlur; }
+	/** The smooth dark band over the tyre that hides the tread knobs jumping between frames when the wheel spins fast. */
+	UProceduralMeshComponent* GetTreadBlur() const { return TreadBlur; }
 	float GetSpinSpeed() const { return SpinSpeed; }
 
 	/**
@@ -203,6 +205,12 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Wheel|Parts")
 	TObjectPtr<UStaticMeshComponent> SpokeBlur;
+
+	UPROPERTY(VisibleAnywhere, Category = "Wheel|Parts")
+	TObjectPtr<UProceduralMeshComponent> TreadBlur;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> TreadBlurMaterial;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SpokeBlurMaterial;
