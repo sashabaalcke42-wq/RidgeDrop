@@ -366,7 +366,7 @@ bool FRidgeAssemblyCranksTest::RunTest(const FString& Parameters)
 	if (Bike->HasReferenceModel())
 	{
 		AddInfo(FString::Printf(TEXT("%d parts on the crank spindle, %d on the left pedal, %d on the right pedal"), OnSpindle, OnLeftPedal, RightPedalParts.Num()));
-		TestTrue(TEXT("Crank arms, spindle and chainring turn on the spindle"), OnSpindle >= 6);
+		TestTrue(TEXT("Crank arms, spindle and chainring turn on the spindle"), OnSpindle >= 5);
 		TestTrue(TEXT("The left pedal is on its own axle"), OnLeftPedal >= 2);
 		TestTrue(TEXT("The right pedal is on its own axle"), RightPedalParts.Num() >= 2);
 	}
@@ -1841,6 +1841,74 @@ bool FRidgeAssemblyBrakingTest::RunTest(const FString& Parameters)
 	// A bigger rotor brakes harder for the same pull.
 	Bike->FrontRotorDiameter = 22.f;
 	TestTrue(TEXT("A bigger rotor gives more torque"), Bike->GetBrakeTorque(true) > FullTorque);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblySprocketTest, "RidgeDrop.Assembly.ChainSitsInTheSprocketTeeth",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblySprocketTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike) || !TestNotNull(TEXT("Our chainring"), Bike->GetOurChainring()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("A 7-speed cassette"), Bike->GetOurCogs().Num(), 7);
+	TestEqual(TEXT("Biggest cog 25 teeth"), Bike->GetCassette()->CogTeeth.Last(), 25);
+	TestTrue(TEXT("The chainring turns with the cranks"), Bike->GetOurChainring()->GetAttachParent() == Bike->GetCrankSpindle());
+
+	// Every pin wrapped on a sprocket sits in one of its valleys: on its pitch circle, at a valley's angle (valleys are
+	// every 360/teeth degrees from the sprocket's own +X). Checked at several crank angles, gears and suspension positions.
+	const FTransform BikeToWorld = Bike->GetActorTransform();
+	float WorstRadius = 0.f;
+	float WorstAngle = 0.f;
+	int32 Checked = 0;
+	for (const int32 Gear : { 1, 4, 7 })
+	{
+		Bike->GetCassette()->Gear = Gear;
+		Bike->RerunConstructionScripts();
+		for (const float Crank : { 0.f, 17.f, 123.f })
+		{
+			for (const float Rear : { 0.f, 0.6f })
+			{
+				Bike->CrankAngle = Crank;
+				Bike->RearCompression = Rear;
+				Bike->UpdatePose();
+				struct FSprocket { const UStaticMeshComponent* Part; int32 Teeth; };
+				const TArray<FSprocket> Sprockets = {
+					{ Bike->GetOurChainring(), Bike->GetCrankset()->ChainringTeeth },
+					{ Bike->GetOurCogs()[Gear - 1].Get(), Bike->GetCassette()->CogTeeth[Gear - 1] },
+					{ Bike->GetOurPulley(true), Bike->GetDerailleur()->PulleyTeeth },
+					{ Bike->GetOurPulley(false), Bike->GetDerailleur()->PulleyTeeth } };
+				for (const FSprocket& Each : Sprockets)
+				{
+					const float Pitch = 0.5f * URidgeChain::Pitch / FMath::Sin(PI / Each.Teeth);
+					const FTransform Frame = Each.Part->GetComponentTransform();
+					for (const FVector& Pin : Bike->GetChainPins())
+					{
+						const FVector Local = Frame.InverseTransformPosition(BikeToWorld.TransformPosition(Pin));
+						const float Radius = FVector2D(Local.X, Local.Z).Size();
+						if (FMath::Abs(Local.Y) > 0.5f || FMath::Abs(Radius - Pitch) > 0.02f)
+						{
+							continue;   // not on this sprocket
+						}
+						const float Step = 2.f * PI / Each.Teeth;
+						const float Angle = FMath::Atan2(Local.Z, Local.X);
+						const float OffValley = FMath::Abs(Angle - Step * FMath::RoundToFloat(Angle / Step)) * Pitch;
+						WorstRadius = FMath::Max(WorstRadius, FMath::Abs(Radius - Pitch));
+						WorstAngle = FMath::Max(WorstAngle, OffValley);
+						++Checked;
+					}
+				}
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d wrapped pins checked: worst %.2f mm off the pitch circle, %.2f mm from a valley's middle"), Checked, 10.f * WorstRadius, 10.f * WorstAngle));
+	TestTrue(TEXT("Pins checked"), Checked > 100);
+	TestTrue(TEXT("Pins on the pitch circle"), WorstRadius < 0.03f);
+	TestTrue(TEXT("Rollers seated in the valleys (within 1.5 mm)"), WorstAngle < 0.15f);
 	return true;
 }
 

@@ -7,6 +7,12 @@
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 
+/** Our own sprocket shape for a chainring, cog or jockey wheel with this many teeth (see RidgeDrivetrainParts.cpp). */
+RIDGEDROP_API UStaticMesh* RidgeMakeSprocketMesh(int32 Teeth, float Thickness, float InnerRadius);
+
+/** A rounded plate Length between its two end centres (like a big chain plate), for the derailleur's cage. */
+RIDGEDROP_API UStaticMesh* RidgeMakeCagePlateMesh(float Length, float Height, float Waist, float Thickness);
+
 /**
  * The bottom bracket: the bearings in the frame's shell that the crankset's spindle turns in. Bolted into the frame at
  * the bottom bracket; the crankset hangs off it.
@@ -115,10 +121,10 @@ public:
 
 	/** How far out from the wheel's middle the smallest and biggest cogs' teeth are (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cassette")
-	float SmallCogOffset = 4.55f;
+	float SmallCogOffset = 6.27f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cassette")
-	float BigCogOffset = 3.35f;
+	float BigCogOffset = 3.9f;
 
 	/** Teeth on the cog the chain is on. */
 	UFUNCTION(BlueprintPure, Category = "Cassette")

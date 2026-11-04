@@ -4,6 +4,7 @@
 #include "Engine/StaticMesh.h"
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace RidgeDrivetrainParts
 {
@@ -29,10 +30,10 @@ namespace RidgeDrivetrainParts
 	 * thick. It lies along X with its pins at -Pitch/2 and +Pitch/2, its face across Y. Every face is made both ways
 	 * round, so it shows from either side whatever the triangle order.
 	 */
-	UStaticMesh* MakePlateMesh(const TCHAR* Name, float Height, float Waist, float Thickness)
+	UStaticMesh* MakePlateMesh(const TCHAR* Name, float Height, float Waist, float Thickness, float Length = URidgeChain::Pitch)
 	{
 		const float Radius = 0.5f * Height;
-		const float Half = 0.5f * URidgeChain::Pitch;
+		const float Half = 0.5f * Length;
 		constexpr int32 ArcSteps = 12;
 		constexpr int32 WaistSteps = 8;
 		// The outline, anticlockwise in X-Z from the front pin's bottom: round the front end, along the top waist,
@@ -134,6 +135,130 @@ namespace RidgeDrivetrainParts
 	{
 		return 0.5f * URidgeChain::Pitch / FMath::Sin(PI / FMath::Max(Teeth, 3));
 	}
+}
+
+/**
+ * A sprocket (chainring, cog or jockey wheel) that our chain fits: a valley round each roller on the pitch circle,
+ * a pointed tooth between valleys, and a web inside down to InnerRadius. It lies in X-Z with its face across Y and
+ * a valley at +X, so turning it by a pin's angle seats that pin in a valley. Shared between bikes by tooth count and size.
+ */
+UStaticMesh* RidgeMakeSprocketMesh(int32 Teeth, float Thickness, float InnerRadius)
+{
+	static TMap<FString, TStrongObjectPtr<UStaticMesh>> Made;
+	const FString Key = FString::Printf(TEXT("Sprocket%dT_%.0f_%.0f"), Teeth, 100.f * Thickness, 100.f * InnerRadius);
+	if (const TStrongObjectPtr<UStaticMesh>* Found = Made.Find(Key))
+	{
+		if (Found->IsValid())
+		{
+			return Found->Get();
+		}
+	}
+	using namespace RidgeDrivetrainParts;
+	Teeth = FMath::Max(Teeth, 6);
+	const float Pitch = PitchRadius(Teeth);
+	const float Valley = 0.5f * RollerDiameter + 0.02f;          // a little room round the roller
+	const float Tip = Pitch + 0.32f;                              // tooth tips stand above the pitch circle
+	const float Step = 2.f * PI / Teeth;
+	constexpr int32 ValleySteps = 8;
+	constexpr float Seat = 1.0f;                                  // how far round the roller each valley wraps (radians each side)
+	// The outline, anticlockwise: each valley's seat round its roller, then the tooth's flanks up to its tip.
+	TArray<FVector2f> Outline;
+	for (int32 Tooth = 0; Tooth < Teeth; ++Tooth)
+	{
+		const float At = Step * Tooth;
+		const FVector2f Centre(Pitch * FMath::Cos(At), Pitch * FMath::Sin(At));
+		for (int32 Sub = 0; Sub <= ValleySteps; ++Sub)
+		{
+			const float Around = At + PI + Seat - 2.f * Seat * Sub / ValleySteps;
+			Outline.Add(Centre + Valley * FVector2f(FMath::Cos(Around), FMath::Sin(Around)));
+		}
+		const float TipAt = At + 0.5f * Step;
+		Outline.Add(FVector2f(Tip * FMath::Cos(TipAt - 0.08f * Step), Tip * FMath::Sin(TipAt - 0.08f * Step)));
+		Outline.Add(FVector2f(Tip * FMath::Cos(TipAt + 0.08f * Step), Tip * FMath::Sin(TipAt + 0.08f * Step)));
+	}
+
+	FMeshDescription Mesh;
+	FStaticMeshAttributes Attributes(Mesh);
+	Attributes.Register();
+	TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
+	TVertexInstanceAttributesRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+	TVertexInstanceAttributesRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+	UVs.SetNumChannels(1);
+	const FPolygonGroupID Group = Mesh.CreatePolygonGroup();
+	Attributes.GetPolygonGroupMaterialSlotNames()[Group] = TEXT("Sprocket");
+	auto Corner = [&](const FVector3f& Position, const FVector3f& Normal)
+	{
+		const FVertexID Vertex = Mesh.CreateVertex();
+		Positions[Vertex] = Position;
+		const FVertexInstanceID Instance = Mesh.CreateVertexInstance(Vertex);
+		Normals[Instance] = Normal;
+		UVs.Set(Instance, 0, FVector2f(Position.X, Position.Z));
+		return Instance;
+	};
+	auto Triangle = [&](FVertexInstanceID A, FVertexInstanceID B, FVertexInstanceID C)
+	{
+		Mesh.CreateTriangle(Group, { A, B, C });
+		Mesh.CreateTriangle(Group, { A, C, B });
+	};
+	auto Wall = [&](const FVector2f& A, const FVector2f& B, const FVector3f& Normal, float Half)
+	{
+		const FVertexInstanceID A0 = Corner(FVector3f(A.X, -Half, A.Y), Normal);
+		const FVertexInstanceID A1 = Corner(FVector3f(A.X, Half, A.Y), Normal);
+		const FVertexInstanceID B0 = Corner(FVector3f(B.X, -Half, B.Y), Normal);
+		const FVertexInstanceID B1 = Corner(FVector3f(B.X, Half, B.Y), Normal);
+		Triangle(A0, B0, B1);
+		Triangle(A0, B1, A1);
+	};
+
+	// The faces: a band from each outline point straight in to the inner edge at the same angle. The teeth are thinner
+	// at their tips, as real ones are chamfered to take the chain.
+	const int32 Count = Outline.Num();
+	const float Half = 0.5f * Thickness;
+	for (const float Side : { -1.f, 1.f })
+	{
+		const FVector3f Normal(0.f, Side, 0.f);
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const FVector2f& A = Outline[Index];
+			const FVector2f& B = Outline[(Index + 1) % Count];
+			const FVector2f InA = A.GetSafeNormal() * InnerRadius;
+			const FVector2f InB = B.GetSafeNormal() * InnerRadius;
+			const float Y = Half * Side;
+			const FVertexInstanceID OutA = Corner(FVector3f(A.X, Y, A.Y), Normal);
+			const FVertexInstanceID OutB = Corner(FVector3f(B.X, Y, B.Y), Normal);
+			const FVertexInstanceID InnerA = Corner(FVector3f(InA.X, Y, InA.Y), Normal);
+			const FVertexInstanceID InnerB = Corner(FVector3f(InB.X, Y, InB.Y), Normal);
+			Triangle(InnerA, OutA, OutB);
+			Triangle(InnerA, OutB, InnerB);
+		}
+	}
+	// The toothed edge and the inner edge.
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const FVector2f& A = Outline[Index];
+		const FVector2f& B = Outline[(Index + 1) % Count];
+		const FVector2f Edge = B - A;
+		Wall(A, B, FVector3f(Edge.Y, 0.f, -Edge.X).GetSafeNormal(), Half);
+		const FVector2f InA = A.GetSafeNormal() * InnerRadius;
+		const FVector2f InB = B.GetSafeNormal() * InnerRadius;
+		const FVector2f InEdge = InB - InA;
+		Wall(InA, InB, FVector3f(-InEdge.Y, 0.f, InEdge.X).GetSafeNormal(), Half);
+	}
+
+	UStaticMesh* Sprocket = NewObject<UStaticMesh>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UStaticMesh::StaticClass(), FName(*Key)), RF_Transient);
+	Sprocket->GetStaticMaterials().Add(FStaticMaterial(nullptr, TEXT("Sprocket")));
+	UStaticMesh::FBuildMeshDescriptionsParams Params;
+	Params.bBuildSimpleCollision = false;
+	Params.bFastBuild = true;
+	Params.bAllowCpuAccess = true;
+	Sprocket->BuildFromMeshDescriptions({ &Mesh }, Params);
+	Made.Add(Key, TStrongObjectPtr<UStaticMesh>(Sprocket));
+	return Sprocket;
+}
+
+UStaticMesh* RidgeMakeCagePlateMesh(float Length, float Height, float Waist, float Thickness)
+{
+	return RidgeDrivetrainParts::MakePlateMesh(TEXT("CagePlate"), Height, Waist, Thickness, Length);
 }
 
 URidgeBottomBracket::URidgeBottomBracket()

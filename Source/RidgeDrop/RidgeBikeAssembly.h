@@ -11,6 +11,7 @@ class UChildActorComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UProceduralMeshComponent;
+namespace RidgeBikeAssembly { struct FChainPath; }
 class UStaticMeshComponent;
 
 /** Rear shock: the reference model's coil shock, or our own air shock. */
@@ -276,6 +277,11 @@ public:
 
 	/** Shock stroke used (cm) for this much rear wheel travel (cm), at the real shock's leverage. */
 	float ShockStrokeAt(float RearWheelTravel) const;
+
+	/** Our chainring, cogs (smallest first) and jockey wheels, built to fit the chain. */
+	UStaticMeshComponent* GetOurChainring() const { return OurChainring; }
+	const TArray<TObjectPtr<UStaticMeshComponent>>& GetOurCogs() const { return OurCogs; }
+	UStaticMeshComponent* GetOurPulley(bool bUpper) const { return bUpper ? OurUpperPulley : OurLowerPulley; }
 
 	/** Shock length eye to eye right now (cm). */
 	UFUNCTION(BlueprintPure, Category = "Pose")
@@ -559,6 +565,13 @@ private:
 	/** Shock stroke used (cm) at 0, 5, 10 ... 100% of the rear wheel's travel, from the linkage, scaled to the real shock's stroke. */
 	TArray<float> ShockStrokeTable;
 	void BuildLeverage();
+	void BuildSprockets();
+	void SeatSprockets(const RidgeBikeAssembly::FChainPath& Path, const TArray<FVector>& Pins, const TArray<int32>& CircleOf, float RingY, float CogY);
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> OurChainring;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> OurCogs;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> OurUpperPulley;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> OurLowerPulley;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> OurCagePlates;
 	float EndMass(bool bFront) const;
 	float WheelDampingForce(bool bFront, float TravelUsed, float CompressionSpeed) const;
 
