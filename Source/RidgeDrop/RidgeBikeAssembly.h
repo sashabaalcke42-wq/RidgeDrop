@@ -566,6 +566,9 @@ private:
 	};
 	FSuspensionEnd Ends[2];
 	float TestBumpTime = 0.f;
+	/** Where the bike stood before test motion started riding it over bumps. */
+	FTransform RideBase;
+	bool bHasRideBase = false;
 	/** Shock stroke used (cm) at 0, 5, 10 ... 100% of the rear wheel's travel, from the linkage, scaled to the real shock's stroke. */
 	TArray<float> ShockStrokeTable;
 	void BuildLeverage();

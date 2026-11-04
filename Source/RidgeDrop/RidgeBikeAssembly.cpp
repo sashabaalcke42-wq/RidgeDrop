@@ -875,6 +875,17 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 			StepSuspension(DeltaSeconds, GroundAt(Distance), GroundAt(Distance - Wheelbase));
 			FrontUsed = Ends[0].Travel / FMath::Max(Fork->Travel, 1.f);
 			RearUsed = Ends[1].Travel / FMath::Max(RearTravel, 1.f);
+			// The frame rides on its suspension: the whole bike sinks into its sag and lifts and pitches over the bumps,
+			// so the tyres stay on the ground (turning about the rear axle by the difference between the two ends).
+			if (!bHasRideBase)
+			{
+				RideBase = GetActorTransform();
+				bHasRideBase = true;
+			}
+			const FVector Pivot = Scaled(RearAxleLocation);
+			const float RearUp = 100.f * Ends[1].BodyHeight;
+			const float Pitch = FMath::RadiansToDegrees(FMath::Atan2(100.f * (Ends[0].BodyHeight - Ends[1].BodyHeight), 100.f * Wheelbase));
+			SetActorTransform(FTransform(-Pivot) * FTransform(FRotator(Pitch, 0.f, 0.f)) * FTransform(Pivot + FVector(0.f, 0.f, RearUp)) * RideBase);
 		}
 		ApplyPose(20.f * FMath::Sin(TestMotionTime * 2.f * PI / 8.f), FrontUsed, RearUsed, TestCrankAngle);
 		// The front brake squeezes on and off in the second half of each hand spin, stopping the front wheel; the rear

@@ -309,6 +309,9 @@ bool FRidgeAssemblyTestMotionTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	// Measured in the bike's own space: in test motion the whole bike rides up and down on its suspension.
+	const FTransform Start = Bike->GetActorTransform();
+	auto InBike = [Bike, Start](const FVector& World) { return Start.TransformPosition(Bike->GetActorTransform().InverseTransformPosition(World)); };
 	const FVector Straight = Bike->GetFrontAxleLocation();
 	const FVector RearRest = Bike->GetRearAxleLocation();
 	Bike->bTestMotion = true;
@@ -319,10 +322,10 @@ bool FRidgeAssemblyTestMotionTest::RunTest(const FString& Parameters)
 	for (int32 Step = 0; Step < 120; ++Step)
 	{
 		Bike->Tick(1.f / 60.f);
-		FrontMost = FMath::Max(FrontMost, (Bike->GetFrontAxleLocation() - Straight) | SteeringAxis(*Bike));
-		RearMost = FMath::Max(RearMost, Bike->GetRearAxleLocation().Z - RearRest.Z);
+		FrontMost = FMath::Max(FrontMost, (InBike(Bike->GetFrontAxleLocation()) - Straight) | SteeringAxis(*Bike));
+		RearMost = FMath::Max(RearMost, InBike(Bike->GetRearAxleLocation()).Z - RearRest.Z);
 	}
-	const FVector Moved = Bike->GetFrontAxleLocation();
+	const FVector Moved = InBike(Bike->GetFrontAxleLocation());
 	AddInfo(FString::Printf(TEXT("After 2 s of test motion the front axle moved %.1f cm"), FVector::Dist(Straight, Moved)));
 	TestTrue(TEXT("Test motion turns the bars"), FMath::Abs(Moved.Y - Straight.Y) > 1.f);
 	AddInfo(FString::Printf(TEXT("Over the bump: fork in %.1f cm, rear axle up %.1f cm"), FrontMost, RearMost));
