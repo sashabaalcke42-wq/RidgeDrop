@@ -20,7 +20,8 @@ enum class ERidgePartType : uint8
 	Handlebar,
 	BrakeLever,
 	BrakeCaliper,
-	Rotor
+	Rotor,
+	BrakeHose
 };
 
 /**

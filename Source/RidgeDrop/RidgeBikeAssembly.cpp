@@ -523,6 +523,12 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	RearBrakeLever->bFront = false;
 	RearLeverBlade = MakePoint(this, TEXT("RearLeverBlade"), RearBrakeLever);
 
+	// A hydraulic hose from each lever to its caliper.
+	FrontHose = CreateDefaultSubobject<URidgeBrakeHose>(TEXT("FrontHose"));
+	FrontHose->SetupAttachment(FrontBrakeLever);
+	RearHose = CreateDefaultSubobject<URidgeBrakeHose>(TEXT("RearHose"));
+	RearHose->SetupAttachment(RearBrakeLever);
+
 	FrontWheelPart = CreateDefaultSubobject<URidgeWheelPart>(TEXT("FrontWheelPart"));
 	FrontWheelPart->SetupAttachment(ForkSlider);
 	FrontWheelPart->PartName = TEXT("Talus Gravity DH wheel 29 front");
@@ -911,12 +917,17 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 	LastActorLocation = Location;
 	bHasMotionHistory = true;
 	Chain->Simulate(DeltaSeconds, GetActorTransform().InverseTransformVectorNoScale(FVector(0.f, 0.f, -980.f) - Accel));
+
+	// The hoses move with their levers, clips and calipers, swing a little, and get pushed aside by anything solid.
+	FrontHose->Simulate(DeltaSeconds);
+	RearHose->Simulate(DeltaSeconds);
 }
 
 void ARidgeBikeAssembly::UpdatePose()
 {
 	ApplyPose(SteerAngle, ForkCompression, RearCompression, CrankAngle);
 	ApplyBrakes(FrontBrake, RearBrake);
+	SettleHoses();
 }
 
 void ARidgeBikeAssembly::ApplyBrakes(float Front, float Rear)
@@ -948,7 +959,6 @@ void ARidgeBikeAssembly::ApplyPose(float Steer, float Compression, float Rear, f
 	}
 	AimShock();
 	UpdateChain(Crank);
-	UpdateHoses();
 }
 
 float ARidgeBikeAssembly::GetChainringRadius() const
@@ -1434,6 +1444,14 @@ void ARidgeBikeAssembly::BuildReferenceParts()
 		}
 	}
 	ReferenceParts.Reset();
+	for (UPrimitiveComponent* Tube : HoseVisuals)
+	{
+		if (IsValid(Tube))
+		{
+			Tube->DestroyComponent();
+		}
+	}
+	HoseVisuals.Reset();
 	FrontCalipers.Reset();
 	RearCalipers.Reset();
 	if (IsValid(Spring))
@@ -2077,173 +2095,104 @@ void ARidgeBikeAssembly::SeatSprockets(const FChainPath& Path, const TArray<FVec
 
 void ARidgeBikeAssembly::BuildHoses()
 {
-	for (int32 Index = 0; Index < 2; ++Index)
+	// Each hose's visible tube and its two fittings, hung on the hose part; then fit it along its route as it is now.
+	for (URidgeBrakeHose* Hose : { FrontHose.Get(), RearHose.Get() })
 	{
-		if (IsValid(Hoses[Index]))
+		UProceduralMeshComponent* Tube = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient);
+		Tube->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+		Tube->SetupAttachment(Hose);
+		Tube->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Tube->RegisterComponent();
+		Tube->SetMaterial(0, DarkMaterial);
+		UStaticMeshComponent* Fittings[2];
+		for (UStaticMeshComponent*& Fitting : Fittings)
 		{
-			Hoses[Index]->DestroyComponent();
+			Fitting = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+			Fitting->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+			Fitting->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+			Fitting->SetupAttachment(Hose);
+			MakeVisualOnly(Fitting);
+			Fitting->SetMaterial(0, MetalMaterial);
+			Fitting->RegisterComponent();
+			HoseVisuals.Add(Fitting);
 		}
-		UProceduralMeshComponent* Hose = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient);
-		Hose->CreationMethod = EComponentCreationMethod::UserConstructionScript;
-		Hose->SetupAttachment(BottomBracket);
-		Hose->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Hose->SetCastShadow(true);
-		Hose->RegisterComponent();
-		Hoses[Index] = Hose;
+		HoseVisuals.Add(Tube);
+		Hose->SetVisuals(Tube, Fittings[0], Fittings[1]);
+		Hose->Fit(HoseRoute(Hose == FrontHose));
 	}
-	bHoseMeshMade = false;
 }
 
-TArray<FVector> ARidgeBikeAssembly::HoseRoute(bool bFront) const
+TArray<URidgeBrakeHose::FRoutePoint> ARidgeBikeAssembly::HoseRoute(bool bFront) const
 {
-	TArray<FVector> Route;
+	TArray<URidgeBrakeHose::FRoutePoint> Route;
 	const TArray<TObjectPtr<UStaticMeshComponent>>& Calipers = bFront ? FrontCalipers : RearCalipers;
-	const URidgeBrakeLever* Lever = GetBrakeLever(bFront);
+	URidgeBrakeLever* Lever = GetBrakeLever(bFront);
 	if (Calipers.Num() == 0 || !Lever)
 	{
 		return Route;
 	}
-	const FTransform ToBike = GetActorTransform().Inverse();
-	auto InBike = [&ToBike](const FVector& World) { return ToBike.TransformPosition(World); };
+	const FTransform Bike = GetActorTransform();
+	auto Add = [&Route](const FVector& World, USceneComponent* Holder = nullptr, bool bEnters = false, bool bLeaves = false)
+	{
+		URidgeBrakeHose::FRoutePoint Point;
+		Point.World = World;
+		Point.Holder = Holder;
+		Point.bEntersFrame = bEnters;
+		Point.bLeavesFrame = bLeaves;
+		Route.Add(Point);
+	};
 
-	// The hose leaves the lever's master cylinder (just inboard of the blade's pivot) heading forward and down.
+	// It leaves the lever's master cylinder (just inboard of the blade's pivot) heading forward and down...
 	const FTransform LeverFrame = Lever->GetComponentTransform();
 	const float Inboard = Lever->GetRelativeLocation().Y > 0.f ? -1.f : 1.f;
-	const FVector Port = InBike(LeverFrame.TransformPosition(FVector(0.5f, 2.f * Inboard, -0.8f)));
-	const FVector OutOfPort = InBike(LeverFrame.TransformPosition(FVector(5.f, 3.f * Inboard, -6.f)));
+	Add(LeverFrame.TransformPosition(FVector(0.5f, 2.f * Inboard, -0.8f)), Lever);
+	Add(LeverFrame.TransformPosition(FVector(5.f, 3.f * Inboard, -6.f)));
 
-	// It goes into the top of the caliper.
+	// ...and bolts into the top of the caliper.
 	FBox Caliper(ForceInit);
 	for (const UStaticMeshComponent* Part : Calipers)
 	{
 		Caliper += Part->Bounds.GetBox();
 	}
-	const FVector Entry = InBike(FVector(Caliper.GetCenter().X, Caliper.GetCenter().Y, Caliper.Max.Z));
-	const FVector IntoCaliper = Entry + FVector(-1.f, 0.f, 4.f);
+	const FVector Entry(Caliper.GetCenter().X, Caliper.GetCenter().Y, Caliper.Max.Z);
+	const FVector Up = Bike.GetUnitAxis(EAxis::Z);
+	const FVector Back = -Bike.GetUnitAxis(EAxis::X);
 
-	Route.Add(Port);
-	Route.Add(OutOfPort);
 	if (bFront)
 	{
-		// Front: a loop in front of the bars, then down the back of the fork lower to the caliper. The hose guide on the
-		// lower slides with it.
-		const FVector Up = InBike(HeadAxis->GetComponentLocation() + HeadAxis->GetUpVector()) - InBike(HeadAxis->GetComponentLocation());
-		const FVector Guide = Entry + Up * 16.f + FVector(-1.5f, 0.f, 0.f);
-		Route.Add(0.5f * (OutOfPort + Guide) + FVector(7.f, 0.f, 0.f));
-		Route.Add(Guide);
+		// Front: a loop in front of the bars, then a clip on the back of the fork lower, so it slides with the lower.
+		const FVector Axis = HeadAxis->GetUpVector();
+		const FVector Guide = Entry + Axis * 16.f + Back * 1.5f;
+		Add(0.5f * (LeverFrame.TransformPosition(FVector(5.f, 3.f * Inboard, -6.f)) + Guide) - Back * 7.f);
+		Add(Guide, ForkSlider);
 	}
 	else
 	{
-		// Rear: past the head tube's left side, along the down tube and over the bottom bracket, then along the rear
-		// triangle's lower stay to the caliper.
+		// Rear: into the frame through a port on the down tube's left side just behind the head tube, inside down to
+		// the bottom bracket, out of a port there, then clipped along the rear triangle's lower stay.
 		const FVector HeadTop = HeadTubeTop();
 		const FVector HeadBottom = HeadTop - HeadAxisTransform().GetRotation().GetUpVector() * HeadTubeLength * FrameScale;
-		const float Side = -4.8f;
-		Route.Add(HeadTop + FVector(2.f, Side, -2.f));
-		Route.Add(FMath::Lerp(HeadBottom, FVector::ZeroVector, 0.3f) + FVector(0.f, Side, 0.f));
-		Route.Add(FMath::Lerp(HeadBottom, FVector::ZeroVector, 0.7f) + FVector(0.f, Side, 0.f));
-		Route.Add(FVector(-6.f, Side, 9.f));
+		constexpr float PortSide = -3.f;
+		// A loop ahead of the head tube gives the bars room to turn.
+		Add(Bike.TransformPosition(HeadTop + FVector(9.f, -6.f, 1.f)));
+		Add(Bike.TransformPosition(FMath::Lerp(HeadBottom, FVector::ZeroVector, 0.12f) + FVector(0.f, PortSide, 0.f)), BottomBracket, true, false);
+		Add(Bike.TransformPosition(FVector(-5.f, PortSide - 1.f, 8.f)), BottomBracket, false, true);
+		// A little slack loop under the main pivot, so the rear end can swing up without pulling the hose tight.
+		Add(Bike.TransformPosition(FVector(-10.f, PortSide - 4.f, -3.f)));
 		const FTransform Stay = Swingarm->GetComponentTransform();
 		const FVector Axle = RearWheelPart->GetRelativeLocation();
-		Route.Add(InBike(Stay.TransformPosition(FVector(0.f, Side - 0.5f, 4.f))));
-		Route.Add(InBike(Stay.TransformPosition(0.6f * Axle + FVector(0.f, Side - 1.5f, 4.f))));
+		Add(Stay.TransformPosition(0.3f * Axle + FVector(0.f, PortSide - 3.f, 4.f)), Swingarm);
+		Add(Stay.TransformPosition(0.65f * Axle + FVector(0.f, PortSide - 3.5f, 4.f)), Swingarm);
 	}
-	Route.Add(IntoCaliper);
-	Route.Add(Entry);
+	Add(Entry + Up * 4.f + Back * 1.f);
+	Add(Entry, Calipers[0]);
 	return Route;
 }
 
-namespace
+void ARidgeBikeAssembly::SettleHoses()
 {
-	/** A smooth curve through the points (centripetal Catmull-Rom), Steps samples between each pair. */
-	TArray<FVector> SmoothThrough(const TArray<FVector>& Points, int32 Steps)
+	for (URidgeBrakeHose* Hose : { FrontHose.Get(), RearHose.Get() })
 	{
-		TArray<FVector> Out;
-		const int32 Count = Points.Num();
-		for (int32 Index = 0; Index + 1 < Count; ++Index)
-		{
-			const FVector P0 = Points[FMath::Max(Index - 1, 0)];
-			const FVector P1 = Points[Index];
-			const FVector P2 = Points[Index + 1];
-			const FVector P3 = Points[FMath::Min(Index + 2, Count - 1)];
-			for (int32 Step = 0; Step < Steps; ++Step)
-			{
-				const float T = static_cast<float>(Step) / Steps;
-				const float T2 = T * T;
-				const float T3 = T2 * T;
-				Out.Add(0.5f * ((2.f * P1) + (-P0 + P2) * T + (2.f * P0 - 5.f * P1 + 4.f * P2 - P3) * T2 + (-P0 + 3.f * P1 - 3.f * P2 + P3) * T3));
-			}
-		}
-		if (Count > 0)
-		{
-			Out.Add(Points.Last());
-		}
-		return Out;
+		Hose->Settle();
 	}
-}
-
-void ARidgeBikeAssembly::UpdateHoses()
-{
-	// Each hose is a 5 mm tube along its route, remade as the bars turn and the suspension moves.
-	constexpr int32 Sides = 8;
-	constexpr float Radius = 0.25f;
-	for (int32 Index = 0; Index < 2; ++Index)
-	{
-		UProceduralMeshComponent* Hose = Hoses[Index];
-		if (!IsValid(Hose))
-		{
-			continue;
-		}
-		const TArray<FVector> Route = HoseRoute(Index == 0);
-		if (Route.Num() < 2)
-		{
-			Hose->ClearAllMeshSections();
-			continue;
-		}
-		HoseLines[Index] = SmoothThrough(Route, 8);
-		const TArray<FVector>& Line = HoseLines[Index];
-		TArray<FVector> Vertices;
-		TArray<FVector> Normals;
-		TArray<int32> Triangles;
-		Vertices.Reserve(Line.Num() * Sides);
-		Normals.Reserve(Line.Num() * Sides);
-		// A ring of points round each sample, kept from twisting by carrying the side direction along the hose.
-		FVector Side = FVector::CrossProduct((Line[1] - Line[0]).GetSafeNormal(), FVector::UpVector).GetSafeNormal(KINDA_SMALL_NUMBER, FVector::RightVector);
-		for (int32 Sample = 0; Sample < Line.Num(); ++Sample)
-		{
-			const FVector Along = (Line[FMath::Min(Sample + 1, Line.Num() - 1)] - Line[FMath::Max(Sample - 1, 0)]).GetSafeNormal();
-			Side = (Side - Along * FVector::DotProduct(Side, Along)).GetSafeNormal(KINDA_SMALL_NUMBER, Side);
-			const FVector Other = FVector::CrossProduct(Along, Side);
-			for (int32 Around = 0; Around < Sides; ++Around)
-			{
-				const float Angle = 2.f * PI * Around / Sides;
-				const FVector Out = Side * FMath::Cos(Angle) + Other * FMath::Sin(Angle);
-				Vertices.Add(Line[Sample] + Out * Radius);
-				Normals.Add(Out);
-			}
-		}
-		if (!bHoseMeshMade || Hose->GetNumSections() == 0 || HoseVertexCount[Index] != Vertices.Num())
-		{
-			for (int32 Sample = 0; Sample + 1 < Line.Num(); ++Sample)
-			{
-				for (int32 Around = 0; Around < Sides; ++Around)
-				{
-					const int32 A = Sample * Sides + Around;
-					const int32 B = Sample * Sides + (Around + 1) % Sides;
-					const int32 C = A + Sides;
-					const int32 D = B + Sides;
-					// Both ways round, like the chain plates, so it shows whatever the winding.
-					Triangles.Append({ A, C, B, B, C, D, A, B, C, B, D, C });
-				}
-			}
-			Hose->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, {}, {}, {}, false);
-			Hose->SetMaterial(0, DarkMaterial);
-			HoseVertexCount[Index] = Vertices.Num();
-		}
-		else
-		{
-			Hose->UpdateMeshSection_LinearColor(0, Vertices, Normals, {}, {}, {});
-		}
-	}
-	bHoseMeshMade = true;
 }

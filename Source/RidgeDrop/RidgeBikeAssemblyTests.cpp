@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -457,7 +458,7 @@ bool FRidgeAssemblyPartsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Bottom bracket, crankset and both pedals are parts"), Parts.Num() >= 4);
 
 	// The fork, shock, handlebar, both wheels and both brake levers are parts too, each on its own mount with its model meshes on it.
-	TestTrue(TEXT("14 parts in all"), Parts.Num() == 14);
+	TestTrue(TEXT("16 parts in all"), Parts.Num() == 16);
 	TestTrue(TEXT("The fork turns with the steering, and its lowers slide on it"), Bike->GetFork()->GetAttachParent() == Bike->GetSteeringPivot() && Bike->GetForkSlider()->GetAttachParent() == Bike->GetFork());
 	TestTrue(TEXT("The handlebar turns with the steering"), Bike->GetHandlebar()->GetAttachParent() == Bike->GetSteeringPivot());
 	TestTrue(TEXT("The front wheel hangs off its wheel part on the fork lowers"), Bike->GetWheelPart(true)->GetAttachParent() == Bike->GetForkSlider()
@@ -1915,7 +1916,7 @@ bool FRidgeAssemblySprocketTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyHoseTest, "RidgeDrop.Assembly.BrakeHosesFollowTheBike",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyHoseTest, "RidgeDrop.Assembly.BrakeHosesAreSnakyRopes",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FRidgeAssemblyHoseTest::RunTest(const FString& Parameters)
@@ -1926,38 +1927,39 @@ bool FRidgeAssemblyHoseTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	auto Length = [](const TArray<FVector>& Line)
+	auto MostStretch = [](const URidgeBrakeHose& Hose)
 	{
-		float Total = 0.f;
-		for (int32 Index = 1; Index < Line.Num(); ++Index)
+		const TArray<FVector>& Beads = Hose.GetBeads();
+		float Most = 0.f;
+		for (int32 Bead = 1; Bead < Beads.Num(); ++Bead)
 		{
-			Total += FVector::Dist(Line[Index - 1], Line[Index]);
+			Most = FMath::Max(Most, FVector::Dist(Beads[Bead - 1], Beads[Bead]));
 		}
-		return Total;
+		return Most / URidgeBrakeHose::BeadSpacing;
 	};
 	for (const bool bFront : { true, false })
 	{
 		const TCHAR* Which = bFront ? TEXT("Front") : TEXT("Rear");
-		Bike->SteerAngle = 0.f;
-		Bike->ForkCompression = 0.f;
-		Bike->RearCompression = 0.f;
-		Bike->UpdatePose();
-		const TArray<FVector> Rest = Bike->GetHoseLine(bFront);
-		UProceduralMeshComponent* Hose = Bike->GetHose(bFront);
-		if (!TestTrue(FString::Printf(TEXT("%s hose is there"), Which), Rest.Num() > 10 && Hose && Hose->GetNumSections() > 0 && Hose->IsVisible()))
+		URidgeBrakeHose* Hose = Bike->GetBrakeHose(bFront);
+		if (!TestTrue(FString::Printf(TEXT("%s hose is a part with beads"), Which), Hose && Hose->GetBeads().Num() > 10 && Hose->GetPartType() == ERidgePartType::BrakeHose))
 		{
 			continue;
 		}
-		const float RestLength = Length(Rest);
-		// It starts at its lever and ends at its caliper, which are on the bike's side for that brake.
-		const FVector Lever = Bike->GetActorTransform().InverseTransformPosition(Bike->GetBrakeLever(bFront)->GetComponentLocation());
-		AddInfo(FString::Printf(TEXT("%s hose: %.0f cm, from %s (lever at %s) to %s"), Which, RestLength, *Rest[0].ToCompactString(), *Lever.ToCompactString(), *Rest.Last().ToCompactString()));
-		TestTrue(TEXT("Starts at its lever"), FVector::Dist(Rest[0], Lever) < 4.f);
-		TestTrue(TEXT("Ends at the caliper, by its wheel"), bFront ? Rest.Last().X > 40.f : Rest.Last().X < -30.f);
-		TestTrue(TEXT("A believable length (40 to 220 cm)"), RestLength > 40.f && RestLength < 220.f);
-		// Turning the bars and working the suspension moves its ends; its length changes only a little (the loop takes it up).
-		float Most = RestLength;
-		float Least = RestLength;
+		const TArray<FVector>& Beads = Hose->GetBeads();
+		int32 InsideCount = 0;
+		for (int32 Bead = 0; Bead < Beads.Num(); ++Bead)
+		{
+			InsideCount += Hose->IsInsideFrame(Bead) ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("%s hose: %.0f cm, %d beads, %d inside the frame"), Which, Hose->GetLength(), Beads.Num(), InsideCount));
+		TestTrue(TEXT("Starts at its lever"), FVector::Dist(Beads[0], Bike->GetBrakeLever(bFront)->GetComponentLocation()) < 4.f);
+		TestTrue(TEXT("Held at both ends"), Hose->IsHeld(0) && Hose->IsHeld(Beads.Num() - 1));
+		TestTrue(TEXT("The rear runs inside the frame for part of its way; the front doesn't"), bFront ? InsideCount == 0 : InsideCount > 10);
+		TestTrue(TEXT("Its tube shows"), Hose->GetTube() && Hose->GetTube()->GetNumSections() > 0);
+
+		// Turning the bars and working the suspension: the hose follows without stretching (it is a fixed length).
+		const float Length = Hose->GetLength();
+		float WorstStretch = 0.f;
 		for (const float Steer : { -40.f, 40.f })
 		{
 			for (const float Squash : { 0.f, 1.f })
@@ -1966,16 +1968,56 @@ bool FRidgeAssemblyHoseTest::RunTest(const FString& Parameters)
 				Bike->ForkCompression = Squash;
 				Bike->RearCompression = Squash;
 				Bike->UpdatePose();
-				Most = FMath::Max(Most, Length(Bike->GetHoseLine(bFront)));
-				Least = FMath::Min(Least, Length(Bike->GetHoseLine(bFront)));
-				TestTrue(TEXT("Still ends at the lever as it moves"), FVector::Dist(Bike->GetHoseLine(bFront)[0],
-					Bike->GetActorTransform().InverseTransformPosition(Bike->GetBrakeLever(bFront)->GetComponentLocation())) < 4.f);
+				WorstStretch = FMath::Max(WorstStretch, MostStretch(*Hose));
+				TestTrue(TEXT("Still at the lever as the bike moves"), FVector::Dist(Hose->GetBeads()[0], Bike->GetBrakeLever(bFront)->GetComponentLocation()) < 4.f);
 			}
 		}
-		AddInfo(FString::Printf(TEXT("%s hose length from %.0f to %.0f cm as the bars turn and the suspension works"), Which, Least, Most));
-		TestTrue(TEXT("Length changes under 20%"), (Most - Least) / RestLength < 0.2f);
+		AddInfo(FString::Printf(TEXT("%s hose: longest link %.0f%% of its length as the bars turn and the suspension works"), Which, 100.f * WorstStretch));
+		TestTrue(TEXT("No link stretched more than 30%"), WorstStretch < 1.3f);
+		TestTrue(TEXT("Same length after all that (within 10%)"), FMath::Abs(Hose->GetLength() - Length) / Length < 0.1f);
+		Bike->SteerAngle = 0.f;
+		Bike->ForkCompression = 0.f;
+		Bike->RearCompression = 0.f;
+		Bike->UpdatePose();
 	}
+
+	// A solid block (a tree, say) pushed into the front hose's loop shoves the hose aside instead of the hose passing
+	// through it, while the bars stay straight and the hose stays on its lever and caliper.
+	URidgeBrakeHose* Front = Bike->GetBrakeHose(true);
+	int32 Middle = INDEX_NONE;
+	for (int32 Bead = Front->GetBeads().Num() / 4; Bead < Front->GetBeads().Num(); ++Bead)
+	{
+		if (!Front->IsHeld(Bead) && !Front->IsHeld(Bead - 1) && !Front->IsHeld(Bead + 1))
+		{
+			Middle = Bead;
+			break;
+		}
+	}
+	if (!TestTrue(TEXT("Found a free stretch of the front hose"), Middle != INDEX_NONE))
+	{
+		return false;
+	}
+	const FVector Was = Front->GetBeads()[Middle];
+	AStaticMeshActor* Tree = Scratch.World->SpawnActor<AStaticMeshActor>(Was, FRotator::ZeroRotator);
+	Tree->SetMobility(EComponentMobility::Movable);
+	Tree->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Tree->GetStaticMeshComponent()->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+	Tree->SetActorScale3D(FVector(0.06f));   // a 6 cm block right where the hose is
+	const FBox Block = Tree->GetComponentsBoundingBox(true);
+	for (int32 Frame = 0; Frame < 60; ++Frame)
+	{
+		Front->Simulate(1.f / 60.f);
+	}
+	int32 InBlock = 0;
+	for (const FVector& Bead : Front->GetBeads())
+	{
+		InBlock += Block.IsInsideOrOn(Bead) ? 1 : 0;
+	}
+	AddInfo(FString::Printf(TEXT("Block at the hose: %d beads inside it after a second; the bead that was there moved %.1f cm"), InBlock, FVector::Dist(Was, Front->GetBeads()[Middle])));
+	TestEqual(TEXT("No part of the hose inside the block"), InBlock, 0);
+	TestTrue(TEXT("The hose got pushed aside"), FVector::Dist(Was, Front->GetBeads()[Middle]) > 2.f);
+	TestTrue(TEXT("Still on its lever"), FVector::Dist(Front->GetBeads()[0], Bike->GetBrakeLever(true)->GetComponentLocation()) < 4.f);
+	TestTrue(TEXT("Bars still straight"), Bike->SteerAngle == 0.f);
 	return true;
 }
-
 #endif
