@@ -31,9 +31,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fork", meta = (ClampMin = "40", ClampMax = "70"))
 	float AxleToCrown = 62.98f;
 
-	/** Spring rate (N/mm), for the riding physics later. */
+	/** Spring rate (N/mm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fork", meta = (ClampMin = "1"))
 	float SpringRate = 8.f;
+
+	/** Damping at the axle (N per m/s) while the fork compresses, and while it springs back (rebound, slower). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fork", meta = (ClampMin = "0"))
+	float CompressionDamping = 400.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fork", meta = (ClampMin = "0"))
+	float ReboundDamping = 800.f;
 };
 
 /**
@@ -60,7 +67,21 @@ public:
 	float CoilSpringRate = 450.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shock", meta = (ClampMin = "50", ClampMax = "350"))
-	float AirPressure = 190.f;
+	float AirPressure = 210.f;
+
+	/** Damping at the shock (N per m/s) while it compresses, and while it springs back (rebound, slower). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shock", meta = (ClampMin = "0"))
+	float CompressionDamping = 3500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shock", meta = (ClampMin = "0"))
+	float ReboundDamping = 7000.f;
+
+	/** The air spring's piston area (cm²), and its main chamber's length (cm). A smaller chamber ramps up harder near the end. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shock", meta = (ClampMin = "5", ClampMax = "30"))
+	float AirPistonArea = 15.9f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shock", meta = (ClampMin = "8", ClampMax = "30"))
+	float AirChamberLength = 10.f;
 };
 
 /** The handlebar and stem, clamped to the fork's steerer and turning with it. */

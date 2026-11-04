@@ -312,16 +312,22 @@ bool FRidgeAssemblyTestMotionTest::RunTest(const FString& Parameters)
 	const FVector Straight = Bike->GetFrontAxleLocation();
 	const FVector RearRest = Bike->GetRearAxleLocation();
 	Bike->bTestMotion = true;
-	// Two seconds in: bars a quarter of the way through their sway, fork fully compressed, rear three-quarters in.
-	for (int32 Step = 0; Step < 20; ++Step)
+	// Two seconds in: bars a quarter of the way through their sway. The bike has rolled over its first test bump, so
+	// both ends have been pushed in by it on the way.
+	float FrontMost = 0.f;
+	float RearMost = 0.f;
+	for (int32 Step = 0; Step < 120; ++Step)
 	{
-		Bike->Tick(0.1f);
+		Bike->Tick(1.f / 60.f);
+		FrontMost = FMath::Max(FrontMost, (Bike->GetFrontAxleLocation() - Straight) | SteeringAxis(*Bike));
+		RearMost = FMath::Max(RearMost, Bike->GetRearAxleLocation().Z - RearRest.Z);
 	}
 	const FVector Moved = Bike->GetFrontAxleLocation();
 	AddInfo(FString::Printf(TEXT("After 2 s of test motion the front axle moved %.1f cm"), FVector::Dist(Straight, Moved)));
 	TestTrue(TEXT("Test motion turns the bars"), FMath::Abs(Moved.Y - Straight.Y) > 1.f);
-	TestTrue(TEXT("Test motion compresses the fork"), ((Moved - Straight) | SteeringAxis(*Bike)) > 15.f);
-	TestTrue(TEXT("Test motion works the rear suspension"), Bike->GetRearAxleLocation().Z - RearRest.Z > 10.f);
+	AddInfo(FString::Printf(TEXT("Over the bump: fork in %.1f cm, rear axle up %.1f cm"), FrontMost, RearMost));
+	TestTrue(TEXT("The test bump compresses the fork past its sag"), FrontMost > Bike->StaticSag(true) + 2.f);
+	TestTrue(TEXT("The test bump works the rear suspension past its sag"), RearMost > 0.8f * Bike->StaticSag(false) + 2.f);
 	TestTrue(TEXT("Test motion leaves the settings alone"), Bike->SteerAngle == 0.f && Bike->ForkCompression == 0.f && Bike->RearCompression == 0.f);
 	return true;
 }
@@ -1632,6 +1638,89 @@ bool FRidgeAssemblyChainSwingTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("While pedalling the top run is pulled straight"), TopSwing < 0.001f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblySuspensionPhysicsTest, "RidgeDrop.Assembly.SuspensionRunsOnSpringsAndDampers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblySuspensionPhysicsTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	const float ForkTravel = Bike->GetFork()->Travel;
+	const float RearTravel = Bike->RearTravel;
+
+	// The linkage turns 208 mm at the wheel into the shock's 75 mm stroke.
+	AddInfo(FString::Printf(TEXT("Shock stroke at full travel %.1f mm; leverage at the start %.2f, at the end %.2f"),
+		10.f * Bike->ShockStrokeAt(RearTravel), 1.f / (Bike->ShockStrokeAt(1.f) / 1.f),
+		1.f / ((Bike->ShockStrokeAt(RearTravel) - Bike->ShockStrokeAt(RearTravel - 1.f)) / 1.f)));
+	TestTrue(TEXT("Full rear travel uses the shock's whole stroke"), FMath::IsNearlyEqual(Bike->ShockStrokeAt(RearTravel), Bike->GetShock()->Stroke, 0.01f));
+
+	// An 80 kg rider sits the bike into a quarter or so of its travel, as a DH bike is set up.
+	const float FrontSag = Bike->StaticSag(true) / ForkTravel;
+	const float RearSag = Bike->StaticSag(false) / RearTravel;
+	AddInfo(FString::Printf(TEXT("Sag with an 80 kg rider: front %.0f%%, rear %.0f%%"), 100.f * FrontSag, 100.f * RearSag));
+	TestTrue(TEXT("Front sag 15 to 35%"), FrontSag > 0.15f && FrontSag < 0.35f);
+	TestTrue(TEXT("Rear sag 20 to 38%"), RearSag > 0.2f && RearSag < 0.38f);
+	Bike->RiderMass = 110.f;
+	TestTrue(TEXT("A heavier rider sinks further in"), Bike->StaticSag(true) / ForkTravel > FrontSag && Bike->StaticSag(false) / RearTravel > RearSag);
+	Bike->RiderMass = 80.f;
+
+	// Air ramps up harder near the end of the stroke than a coil.
+	const float CoilRamp = Bike->WheelSpringForce(false, 0.9f * RearTravel) / Bike->WheelSpringForce(false, 0.3f * RearTravel);
+	Bike->SetShockType(ERidgeShockType::Air);
+	const float AirRamp = Bike->WheelSpringForce(false, 0.9f * RearTravel) / Bike->WheelSpringForce(false, 0.3f * RearTravel);
+	const float AirSag = Bike->StaticSag(false) / RearTravel;
+	Bike->SetShockType(ERidgeShockType::Coil);
+	AddInfo(FString::Printf(TEXT("Force at 90%% / at 30%% travel: coil %.2f, air %.2f; air sag %.0f%%"), CoilRamp, AirRamp, 100.f * AirSag));
+	TestTrue(TEXT("Air shock is more progressive than the coil"), AirRamp > CoilRamp + 0.3f);
+	TestTrue(TEXT("Air sag 15 to 40%"), AirSag > 0.15f && AirSag < 0.4f);
+
+	// Standing still it stays at its sag.
+	Bike->ResetSuspension();
+	for (int32 Frame = 0; Frame < 120; ++Frame)
+	{
+		Bike->StepSuspension(1.f / 60.f, 0.f, 0.f);
+	}
+	TestTrue(TEXT("Standing still it stays at sag"), FMath::Abs(Bike->GetSimulatedTravel(true) - Bike->StaticSag(true)) < 0.1f);
+
+	// A 10 cm bump at 5 m/s under the front wheel: the fork soaks it up deeper than sag, without bottoming out, then
+	// comes back to sag within a second and a half without bouncing about.
+	const float Sag = Bike->StaticSag(true);
+	float Deepest = 0.f;
+	float Highest = Sag;
+	int32 Crossings = 0;
+	bool bAbove = false;
+	for (int32 Frame = 0; Frame < 150; ++Frame)
+	{
+		const float Distance = Frame / 60.f * 5.f;
+		const float Into = Distance / 0.6f;
+		const float Ground = Into < 1.f ? 10.f * 0.5f * (1.f - FMath::Cos(2.f * PI * Into)) : 0.f;
+		Bike->StepSuspension(1.f / 60.f, Ground, 0.f);
+		const float Used = Bike->GetSimulatedTravel(true);
+		Deepest = FMath::Max(Deepest, Used);
+		if (Frame > 10)
+		{
+			Highest = FMath::Min(Highest, Used);
+			// A pass through sag counts once it is 3 mm the other side.
+			if (FMath::Abs(Used - Sag) > 0.3f && (Used > Sag) != bAbove)
+			{
+				Crossings += Frame > 11 ? 1 : 0;
+				bAbove = Used > Sag;
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("10 cm bump at 5 m/s: fork %.1f cm deepest (sag %.1f, travel %.1f), %.1f cm least after, %d crossings of sag, %.2f cm at the end"),
+		Deepest, Sag, ForkTravel, Highest, Crossings, Bike->GetSimulatedTravel(true)));
+	TestTrue(TEXT("The bump pushes the fork well past sag"), Deepest > Sag + 3.f);
+	TestTrue(TEXT("It doesn't bottom out on a 10 cm bump"), Deepest < 0.95f * ForkTravel);
+	TestTrue(TEXT("Back at sag within 2.5 s"), FMath::Abs(Bike->GetSimulatedTravel(true) - Sag) < 0.3f);
+	TestTrue(TEXT("It settles without bouncing about (at most 4 passes through sag)"), Crossings <= 4);
 	return true;
 }
 

@@ -585,6 +585,8 @@ void ARidgeBikeAssembly::OnConstruction(const FTransform& Transform)
 	PrepareWheels();
 	PlacePivots();
 	FindLinkageRange();
+	BuildLeverage();
+	ResetSuspension();
 	MakePaints();
 	BuildReferenceParts();
 	BuildAirShock();
@@ -603,6 +605,8 @@ void ARidgeBikeAssembly::BeginPlay()
 	PrepareWheels();
 	PlacePivots();
 	FindLinkageRange();
+	BuildLeverage();
+	ResetSuspension();
 	MakePaints();
 	BuildReferenceParts();
 	BuildAirShock();
@@ -790,11 +794,27 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 			}
 			LastRearSpinAngle = Spin;
 		}
-		ApplyPose(
-			20.f * FMath::Sin(TestMotionTime * 2.f * PI / 8.f),
-			0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 4.f),
-			0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 6.f),
-			TestCrankAngle);
+		float FrontUsed = 0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 4.f);
+		float RearUsed = 0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 6.f);
+		if (TestBumpHeight > 0.f)
+		{
+			// Roll over a bump every 3 s: the front wheel meets it first, the rear a wheelbase later. The suspension
+			// works out how far each end moves.
+			TestBumpTime += DeltaSeconds;
+			const float Wheelbase = FVector::Dist(FrontWheelPart->GetComponentLocation(), RearWheelPart->GetComponentLocation()) / 100.f;
+			const float Spacing = 3.f * TestBumpSpeed;
+			auto GroundAt = [this, Spacing](float Distance)
+			{
+				// A smooth bump 60 cm long.
+				const float Into = FMath::Fmod(FMath::Max(Distance, 0.f), Spacing) / 0.6f;
+				return Into < 1.f ? TestBumpHeight * 0.5f * (1.f - FMath::Cos(2.f * PI * Into)) : 0.f;
+			};
+			const float Distance = TestBumpTime * TestBumpSpeed;
+			StepSuspension(DeltaSeconds, GroundAt(Distance), GroundAt(Distance - Wheelbase));
+			FrontUsed = Ends[0].Travel / FMath::Max(Fork->Travel, 1.f);
+			RearUsed = Ends[1].Travel / FMath::Max(RearTravel, 1.f);
+		}
+		ApplyPose(20.f * FMath::Sin(TestMotionTime * 2.f * PI / 8.f), FrontUsed, RearUsed, TestCrankAngle);
 		// The brakes squeeze on and off every 3 s, the rear half a squeeze behind the front.
 		ApplyBrakes(0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 3.f), 0.5f + 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 3.f));
 	}
@@ -1704,4 +1724,160 @@ FVector ARidgeBikeAssembly::GetFrontAxleLocation() const
 FVector ARidgeBikeAssembly::GetRearAxleLocation() const
 {
 	return RearWheel->GetComponentLocation();
+}
+
+void ARidgeBikeAssembly::BuildLeverage()
+{
+	// How far the shock moves for each step of rear wheel travel. The links' pivots are only estimated from photos
+	// (they give the model's 46.5 mm stroke and a falling rate), so the physics uses a set leverage curve instead: the
+	// leverage falls evenly from LeverageAtTopOut to LeverageAtBottomOut (a progressive bike), scaled so the full
+	// wheel travel uses exactly the shock's stroke.
+	constexpr int32 Samples = 20;
+	ShockStrokeTable.SetNum(Samples + 1);
+	ShockStrokeTable[0] = 0.f;
+	for (int32 Sample = 1; Sample <= Samples; ++Sample)
+	{
+		const float Middle = (Sample - 0.5f) / Samples;
+		const float Leverage = FMath::Lerp(LeverageAtTopOut, LeverageAtBottomOut, Middle);
+		ShockStrokeTable[Sample] = ShockStrokeTable[Sample - 1] + RearTravel / Samples / FMath::Max(Leverage, 0.5f);
+	}
+	const float Scale = Shock->Stroke / FMath::Max(ShockStrokeTable.Last(), KINDA_SMALL_NUMBER);
+	for (float& Stroke : ShockStrokeTable)
+	{
+		Stroke *= Scale;
+	}
+}
+float ARidgeBikeAssembly::ShockStrokeAt(float RearWheelTravel) const
+{
+	if (ShockStrokeTable.Num() < 2)
+	{
+		return Shock->Stroke * RearWheelTravel / FMath::Max(RearTravel, 1.f);
+	}
+	const float Position = FMath::Clamp(RearWheelTravel / RearTravel, 0.f, 1.f) * (ShockStrokeTable.Num() - 1);
+	const int32 Below = FMath::Min(FMath::FloorToInt(Position), ShockStrokeTable.Num() - 2);
+	return FMath::Lerp(ShockStrokeTable[Below], ShockStrokeTable[Below + 1], Position - Below);
+}
+
+namespace
+{
+	/** How fast the shock shortens per cm of rear wheel travel, here. */
+	float ShockRatio(const ARidgeBikeAssembly& Bike, float RearWheelTravel)
+	{
+		const float Low = FMath::Clamp(RearWheelTravel - 0.1f, 0.f, Bike.RearTravel - 0.2f);
+		return (Bike.ShockStrokeAt(Low + 0.2f) - Bike.ShockStrokeAt(Low)) / 0.2f;
+	}
+
+	/** A rubber bump stop over the last 8% of the travel (N for cm of travel used). */
+	float BumpStop(float TravelUsed, float Travel)
+	{
+		const float Into = TravelUsed - 0.92f * Travel;
+		return Into > 0.f ? 1500.f * Into + 6000.f * Into * Into : 0.f;
+	}
+}
+
+float ARidgeBikeAssembly::EndMass(bool bFront) const
+{
+	return (RiderMass + SprungBikeMass) * (bFront ? FrontWeightShare : 1.f - FrontWeightShare);
+}
+
+float ARidgeBikeAssembly::WheelSpringForce(bool bFront, float TravelUsed) const
+{
+	TravelUsed = FMath::Max(TravelUsed, 0.f);
+	if (bFront)
+	{
+		return Fork->SpringRate * 10.f * TravelUsed + BumpStop(TravelUsed, Fork->Travel);
+	}
+	// At the shock: a coil is linear; air ramps up as its chamber squeezes, less the negative chamber's pull at the start.
+	const float Stroke = FMath::Min(ShockStrokeAt(TravelUsed), Shock->Stroke);
+	float AtShock;
+	if (ShockType == ERidgeShockType::Air)
+	{
+		const float PistonForce = Shock->AirPressure * 6894.76f * Shock->AirPistonArea * 1e-4f;
+		const float Chamber = Shock->AirChamberLength;
+		constexpr float Negative = 4.f;
+		AtShock = PistonForce * (Chamber / FMath::Max(Chamber - Stroke, 0.5f) - Negative / (Negative + Stroke));
+	}
+	else
+	{
+		AtShock = Shock->CoilSpringRate * 0.175127f * 10.f * Stroke;
+	}
+	return AtShock * ShockRatio(*this, TravelUsed) + BumpStop(TravelUsed, RearTravel);
+}
+
+float ARidgeBikeAssembly::WheelDampingForce(bool bFront, float TravelUsed, float CompressionSpeed) const
+{
+	if (bFront)
+	{
+		return (CompressionSpeed > 0.f ? Fork->CompressionDamping : Fork->ReboundDamping) * CompressionSpeed;
+	}
+	const float Ratio = ShockRatio(*this, TravelUsed);
+	return (CompressionSpeed > 0.f ? Shock->CompressionDamping : Shock->ReboundDamping) * Ratio * Ratio * CompressionSpeed;
+}
+
+float ARidgeBikeAssembly::StaticSag(bool bFront) const
+{
+	const float Weight = EndMass(bFront) * 9.81f;
+	float Low = 0.f;
+	float High = bFront ? Fork->Travel : RearTravel;
+	for (int32 Step = 0; Step < 40; ++Step)
+	{
+		const float Mid = 0.5f * (Low + High);
+		(WheelSpringForce(bFront, Mid) < Weight ? Low : High) = Mid;
+	}
+	return 0.5f * (Low + High);
+}
+
+void ARidgeBikeAssembly::ResetSuspension()
+{
+	for (int32 End = 0; End < 2; ++End)
+	{
+		const float Sag = StaticSag(End == 0);
+		Ends[End].BodyHeight = -0.01f * Sag;
+		Ends[End].BodySpeed = 0.f;
+		Ends[End].LastGround = 0.f;
+		Ends[End].Travel = Sag;
+	}
+}
+
+void ARidgeBikeAssembly::StepSuspension(float DeltaSeconds, float GroundFront, float GroundRear)
+{
+	if (DeltaSeconds <= 0.f)
+	{
+		return;
+	}
+	DeltaSeconds = FMath::Min(DeltaSeconds, 0.1f);
+	// Each end: the wheel stays on the ground (the tyre is taken as stiff), the body above it is pushed up by the
+	// spring and damper and pulled down by its weight. Small steps keep the stiff bump stop steady.
+	const int32 Steps = FMath::Max(1, FMath::CeilToInt(DeltaSeconds * 1000.f));
+	const float Step = DeltaSeconds / Steps;
+	const float Ground[2] = { 0.01f * GroundFront, 0.01f * GroundRear };
+	for (int32 End = 0; End < 2; ++End)
+	{
+		const bool bFront = End == 0;
+		FSuspensionEnd& Each = Ends[End];
+		const float Travel = 0.01f * (bFront ? Fork->Travel : RearTravel);
+		const float Mass = EndMass(bFront);
+		const float GroundSpeed = (Ground[End] - Each.LastGround) / DeltaSeconds;
+		for (int32 Sub = 1; Sub <= Steps; ++Sub)
+		{
+			const float GroundNow = FMath::Lerp(Each.LastGround, Ground[End], static_cast<float>(Sub) / Steps);
+			const float Used = GroundNow - Each.BodyHeight;
+			float Push = 0.f;
+			if (Used > 0.f)
+			{
+				// The wheel is on the ground: spring plus damper (which only pushes while the wheel is down).
+				Push = FMath::Max(WheelSpringForce(bFront, 100.f * Used) + WheelDampingForce(bFront, 100.f * Used, GroundSpeed - Each.BodySpeed), 0.f);
+			}
+			Each.BodySpeed += (Push / Mass - 9.81f) * Step;
+			Each.BodyHeight += Each.BodySpeed * Step;
+			// Fully bottomed out: the frame can't go any lower than the wheel lets it.
+			if (GroundNow - Each.BodyHeight > Travel)
+			{
+				Each.BodyHeight = GroundNow - Travel;
+				Each.BodySpeed = FMath::Max(Each.BodySpeed, GroundSpeed);
+			}
+		}
+		Each.LastGround = Ground[End];
+		Each.Travel = 100.f * FMath::Clamp(Ground[End] - Each.BodyHeight, 0.f, Travel);
+	}
 }

@@ -223,6 +223,53 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Pose")
 	float GetCurrentCrankAngle() const { return CurrentCrankAngle; }
 
+// --- Suspension physics (P1). In Play each end of the bike is a mass on its spring and damper, riding over the
+	// ground under its wheel; the fork and the rear end move however the forces say. ---
+
+	/** Leverage (wheel travel per shock travel) at the start and at the end of the travel. Falling = progressive. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Suspension", meta = (ClampMin = "1.5", ClampMax = "4.5"))
+	float LeverageAtTopOut = 3.1f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Suspension", meta = (ClampMin = "1.5", ClampMax = "4.5"))
+	float LeverageAtBottomOut = 2.5f;
+
+	/** Rider's weight (kg), with kit. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Suspension", meta = (ClampMin = "30", ClampMax = "150"))
+	float RiderMass = 80.f;
+
+	/** The bike's weight above the suspension (kg): frame, fork crowns, bars, cranks. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Suspension", meta = (ClampMin = "5", ClampMax = "30"))
+	float SprungBikeMass = 13.f;
+
+	/** How much of the weight is on the front wheel, riding attack position on a DH bike. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Suspension", meta = (ClampMin = "0.2", ClampMax = "0.7"))
+	float FrontWeightShare = 0.4f;
+
+	/** In Play, roll the bike over a bump this tall (cm) every few seconds, at this speed (m/s), instead of the scripted bounce. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Suspension", meta = (ClampMin = "0", ClampMax = "40"))
+	float TestBumpHeight = 10.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Suspension", meta = (ClampMin = "1", ClampMax = "15"))
+	float TestBumpSpeed = 5.f;
+
+	/** The force pushing a wheel up through its suspension (N) when it has used this much travel (cm). Spring only. */
+	float WheelSpringForce(bool bFront, float TravelUsed) const;
+
+	/** How much travel (cm) the bike sits in with the rider standing still on it. */
+	float StaticSag(bool bFront) const;
+
+	/** Puts both ends at their sag, still. */
+	void ResetSuspension();
+
+	/** Moves both ends on by DeltaSeconds over ground this high (cm) under each wheel, and shows the new compression. */
+	void StepSuspension(float DeltaSeconds, float GroundFront, float GroundRear);
+
+	/** Travel used right now (cm) by the simulated suspension. */
+	float GetSimulatedTravel(bool bFront) const { return bFront ? Ends[0].Travel : Ends[1].Travel; }
+
+	/** Shock stroke used (cm) for this much rear wheel travel (cm), at the real shock's leverage. */
+	float ShockStrokeAt(float RearWheelTravel) const;
+
 	/** Shock length eye to eye right now (cm). */
 	UFUNCTION(BlueprintPure, Category = "Pose")
 	float GetShockLength() const;
@@ -485,6 +532,22 @@ private:
 	float CurrentCrankAngle = 0.f;
 	float TestCrankAngle = 0.f;
 	float LastRearSpinAngle = -1.f;
+
+	/** One end of the bike on its suspension: how far the body sits above where it would be fully compressed (m), its speed. */
+	struct FSuspensionEnd
+	{
+		float BodyHeight = 0.f;   // m, body above the ground under the wheel at full extension
+		float BodySpeed = 0.f;    // m/s
+		float LastGround = 0.f;   // m
+		float Travel = 0.f;       // cm used right now
+	};
+	FSuspensionEnd Ends[2];
+	float TestBumpTime = 0.f;
+	/** Shock stroke used (cm) at 0, 5, 10 ... 100% of the rear wheel's travel, from the linkage, scaled to the real shock's stroke. */
+	TArray<float> ShockStrokeTable;
+	void BuildLeverage();
+	float EndMass(bool bFront) const;
+	float WheelDampingForce(bool bFront, float TravelUsed, float CompressionSpeed) const;
 
 	/** True while the cranks are turning, pulling the chain's top run straight. */
 	bool bChainDriven = false;
