@@ -48,6 +48,12 @@ void URidgeBrakeLever::SetPull(float Amount)
 	}
 }
 
+float URidgeBrakeLever::GetClampForce() const
+{
+	const float PastBite = (Pull - BitePoint) / FMath::Max(1.f - BitePoint, 0.05f);
+	return PastBite > 0.f ? PastBite * FullPullForce * MechanicalAdvantage : 0.f;
+}
+
 URidgeWheelPart::URidgeWheelPart()
 {
 	PartType = ERidgePartType::Wheel;

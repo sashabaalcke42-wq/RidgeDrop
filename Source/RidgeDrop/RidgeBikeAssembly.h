@@ -324,6 +324,12 @@ public:
 	URidgeHandlebar* GetHandlebar() const { return Handlebar; }
 	URidgeWheelPart* GetWheelPart(bool bFront) const { return bFront ? FrontWheelPart : RearWheelPart; }
 
+	/** Braking torque on a wheel right now (N m): both pads' grip on the rotor, at the pads' radius. */
+	float GetBrakeTorque(bool bFront) const;
+
+	/** A wheel turning at Speed (degrees a second) after DeltaSeconds of its brake as it is now. Never turns it backwards. */
+	float BrakeWheel(bool bFront, float Speed, float DeltaSeconds) const;
+
 	/** The brake levers on the bars (B7a). Which side each is on follows bFrontBrakeOnRight. */
 	URidgeBrakeLever* GetBrakeLever(bool bFront) const { return bFront ? FrontBrakeLever : RearBrakeLever; }
 
@@ -559,6 +565,7 @@ private:
 	/** True while the cranks are turning, pulling the chain's top run straight. */
 	bool bChainDriven = false;
 	float RearWheelSpeed = 0.f;
+	float FrontWheelSpeed = 0.f;
 
 	/** Where the bike was and how fast it went last frame, for the acceleration the chain feels. */
 	FVector LastActorLocation = FVector::ZeroVector;

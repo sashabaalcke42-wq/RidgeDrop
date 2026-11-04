@@ -1795,4 +1795,53 @@ bool FRidgeAssemblyFreehubTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyBrakingTest, "RidgeDrop.Assembly.BrakesSlowTheWheels",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyBrakingTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	URidgeBrakeLever* Front = Bike->GetBrakeLever(true);
+
+	// The lever moves freely until the pads touch, then squeezes harder the further it is pulled.
+	Bike->FrontBrake = 0.3f;
+	Bike->UpdatePose();
+	TestEqual(TEXT("No squeeze before the bite point"), Front->GetClampForce(), 0.f);
+	Bike->FrontBrake = 0.6f;
+	Bike->UpdatePose();
+	const float HalfTorque = Bike->GetBrakeTorque(true);
+	Bike->FrontBrake = 1.f;
+	Bike->UpdatePose();
+	const float FullTorque = Bike->GetBrakeTorque(true);
+	AddInfo(FString::Printf(TEXT("Front brake: %.0f N on each pad, %.0f N m at a full pull (%.0f N m at 60%%)"), Front->GetClampForce(), FullTorque, HalfTorque));
+	TestTrue(TEXT("Pulling harder brakes harder"), FullTorque > HalfTorque && HalfTorque > 0.f);
+	// A one-finger DH brake on a 200 mm rotor: a few hundred newton metres, enough to lock a wheel with a rider on it.
+	TestTrue(TEXT("Full-pull torque 100 to 300 N m"), FullTorque > 100.f && FullTorque < 300.f);
+	TestEqual(TEXT("The rear brake is still let go"), Bike->GetBrakeTorque(false), 0.f);
+
+	// A wheel spun to 1000 degrees a second on the stand: a full pull stops it in a blink, it never turns it backwards,
+	// and a wheel with its brake let go keeps turning.
+	float Speed = 1000.f;
+	float Time = 0.f;
+	while (Speed > 0.f && Time < 1.f)
+	{
+		Speed = Bike->BrakeWheel(true, Speed, 1.f / 120.f);
+		Time += 1.f / 120.f;
+	}
+	AddInfo(FString::Printf(TEXT("Full pull stops a 1000 deg/s wheel in %.3f s"), Time));
+	TestTrue(TEXT("Full pull stops the wheel within 0.2 s"), Speed == 0.f && Time < 0.2f);
+	TestEqual(TEXT("Rear wheel with no brake keeps its speed"), Bike->BrakeWheel(false, 1000.f, 0.5f), 1000.f);
+	TestEqual(TEXT("Braking never turns a wheel backwards"), Bike->BrakeWheel(true, 1.f, 1.f), 0.f);
+
+	// A bigger rotor brakes harder for the same pull.
+	Bike->FrontRotorDiameter = 22.f;
+	TestTrue(TEXT("A bigger rotor gives more torque"), Bike->GetBrakeTorque(true) > FullTorque);
+	return true;
+}
+
 #endif

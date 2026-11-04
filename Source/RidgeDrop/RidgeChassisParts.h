@@ -125,6 +125,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Brake Lever", meta = (ClampMin = "5", ClampMax = "30"))
 	float MaxPull = 18.f;
 
+	// --- Braking (P3): finger on the blade -> oil -> caliper pistons squeeze the pads on the rotor. ---
+
+	/** Where in the pull the pads touch the rotor (0 to 1). Before it the lever moves freely. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Brake Lever", meta = (ClampMin = "0", ClampMax = "0.9"))
+	float BitePoint = 0.35f;
+
+	/** A finger's pull on the blade at a full squeeze (N). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Brake Lever", meta = (ClampMin = "10", ClampMax = "200"))
+	float FullPullForce = 80.f;
+
+	/** The lever's leverage times the caliper pistons' area over the master piston's: how many times the finger's pull squeezes each pad. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Brake Lever", meta = (ClampMin = "5", ClampMax = "60"))
+	float MechanicalAdvantage = 25.f;
+
+	/** Grip between the pads and the rotor. Sintered pads run about 0.45. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Brake Lever", meta = (ClampMin = "0.1", ClampMax = "0.8"))
+	float PadFriction = 0.45f;
+
+	/** How hard the pads squeeze the rotor right now (N, each side). */
+	float GetClampForce() const;
+
 	/** The blade's pivot, and the axis (in this part's space) that turns its tip back towards the rider. */
 	void SetBlade(USceneComponent* InBlade, const FVector& InPullAxis);
 
@@ -155,4 +176,8 @@ public:
 	/** Tyre pressure (psi), for the riding physics later. DH riders run about 25 front, 28 rear. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "10", ClampMax = "50"))
 	float TyrePressure = 26.f;
+
+	/** How hard the wheel is to spin up or stop (kg m²): rim, tyre, spokes and rotor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "0.02", ClampMax = "1"))
+	float Inertia = 0.25f;
 };

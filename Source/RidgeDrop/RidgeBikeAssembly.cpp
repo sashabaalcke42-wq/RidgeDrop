@@ -799,7 +799,23 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 			Wheel->bTestSpin = false;
 			RearWheelSpeed *= FMath::Exp(-0.15f * DeltaSeconds);
 			RearWheelSpeed = Cassette->DriveHub(DeltaSeconds, Cadence * 6.f * GetGearRatio(), RearWheelSpeed);
+			// The rear brake only slows it while freewheeling (the test rider's legs win while pedalling).
+			if (!Cassette->IsDriving())
+			{
+				RearWheelSpeed = BrakeWheel(false, RearWheelSpeed, DeltaSeconds);
+			}
 			Wheel->SetSpinAngle(Wheel->GetSpinAngle() + RearWheelSpeed * DeltaSeconds);
+		}
+		// The front wheel is given a spin by hand at the start of every 3 s, then its brake slows it.
+		if (ARidgeWheel* Front = GetFrontWheel())
+		{
+			Front->bTestSpin = false;
+			if (FMath::Fmod(TestMotionTime, 3.f) < DeltaSeconds)
+			{
+				FrontWheelSpeed = 720.f;
+			}
+			FrontWheelSpeed = BrakeWheel(true, FrontWheelSpeed * FMath::Exp(-0.15f * DeltaSeconds), DeltaSeconds);
+			Front->SetSpinAngle(Front->GetSpinAngle() + FrontWheelSpeed * DeltaSeconds);
 		}
 		float FrontUsed = 0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 4.f);
 		float RearUsed = 0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 6.f);
@@ -822,8 +838,11 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 			RearUsed = Ends[1].Travel / FMath::Max(RearTravel, 1.f);
 		}
 		ApplyPose(20.f * FMath::Sin(TestMotionTime * 2.f * PI / 8.f), FrontUsed, RearUsed, TestCrankAngle);
-		// The brakes squeeze on and off every 3 s, the rear half a squeeze behind the front.
-		ApplyBrakes(0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 3.f), 0.5f + 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 3.f));
+		// The front brake squeezes on and off in the second half of each hand spin, stopping the front wheel; the rear
+		// brake in the last second of each coast, stopping the rear.
+		const float FrontPhase = FMath::Fmod(TestMotionTime, 3.f);
+		const float RearPhase = FMath::Fmod(TestMotionTime, 6.f);
+		ApplyBrakes(FrontPhase > 1.5f ? 0.6f * FMath::Sin(PI * (FrontPhase - 1.5f) / 1.5f) : 0.f, RearPhase > 5.f ? 0.6f * FMath::Sin(PI * (RearPhase - 5.f)) : 0.f);
 	}
 	else
 	{
@@ -1887,4 +1906,18 @@ void ARidgeBikeAssembly::StepSuspension(float DeltaSeconds, float GroundFront, f
 		Each.LastGround = Ground[End];
 		Each.Travel = 100.f * FMath::Clamp(Ground[End] - Each.BodyHeight, 0.f, Travel);
 	}
+}
+
+float ARidgeBikeAssembly::GetBrakeTorque(bool bFront) const
+{
+	// Two pads, one each side of the rotor, grip it a centimetre in from its edge.
+	const float PadRadius = 0.01f * (0.5f * (bFront ? FrontRotorDiameter : RearRotorDiameter) - 1.f);
+	const URidgeBrakeLever* Lever = GetBrakeLever(bFront);
+	return 2.f * Lever->PadFriction * Lever->GetClampForce() * PadRadius;
+}
+
+float ARidgeBikeAssembly::BrakeWheel(bool bFront, float Speed, float DeltaSeconds) const
+{
+	const float Slowing = FMath::RadiansToDegrees(GetBrakeTorque(bFront) / FMath::Max(GetWheelPart(bFront)->Inertia, 0.01f)) * DeltaSeconds;
+	return Speed > 0.f ? FMath::Max(Speed - Slowing, 0.f) : FMath::Min(Speed + Slowing, 0.f);
 }
