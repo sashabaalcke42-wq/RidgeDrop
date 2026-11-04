@@ -284,6 +284,18 @@ public:
 	const TArray<TObjectPtr<UStaticMeshComponent>>& GetOurCogs() const { return OurCogs; }
 	UStaticMeshComponent* GetOurPulley(bool bUpper) const { return bUpper ? OurUpperPulley : OurLowerPulley; }
 
+	// --- Modular parts (M1): swap any part for another product, or take it off and put it back. ---
+
+	/** Swaps a part for another of its products (see each part's Model dropdown) and rebuilds the bike round it. */
+	UFUNCTION(BlueprintCallable, Category = "Parts")
+	bool SwapPart(URidgePart* Part, FName NewModel);
+
+	/** Takes a part off the bike (it and everything fitted to it disappear and stop working) or puts it back. */
+	UFUNCTION(BlueprintCallable, Category = "Parts")
+	void SetPartFitted(URidgePart* Part, bool bFitted);
+
+	/** Builds the whole bike from its parts as they are now. */
+	void Rebuild();
 	/** The hydraulic hose from a brake lever to its caliper. */
 	URidgeBrakeHose* GetBrakeHose(bool bFront) const { return bFront ? FrontHose : RearHose; }
 
@@ -572,6 +584,8 @@ private:
 	/** Shock stroke used (cm) at 0, 5, 10 ... 100% of the rear wheel's travel, from the linkage, scaled to the real shock's stroke. */
 	TArray<float> ShockStrokeTable;
 	void BuildLeverage();
+	void ShowFittedParts();
+	bool IsPartShown(const USceneComponent* Piece) const;
 	void BuildSprockets();
 	void SeatSprockets(const RidgeBikeAssembly::FChainPath& Path, const TArray<FVector>& Pins, const TArray<int32>& CircleOf, float RingY, float CogY);
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> OurChainring;

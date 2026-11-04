@@ -46,6 +46,7 @@ URidgeBrakeHose::URidgeBrakeHose()
 {
 	PartType = ERidgePartType::BrakeHose;
 	PartName = TEXT("Talus Flow hydraulic hose");
+	StartAs(TEXT("Talus Flow hydraulic hose"));
 	Maker = TEXT("Talus Components");
 	MassGrams = 60.f;
 }

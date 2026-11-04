@@ -265,6 +265,7 @@ URidgeBottomBracket::URidgeBottomBracket()
 {
 	PartType = ERidgePartType::BottomBracket;
 	PartName = TEXT("Talus DH83 bottom bracket");
+	StartAs(TEXT("Talus DH83 bottom bracket"));
 	Maker = TEXT("Talus Components");
 	MassGrams = 110.f;
 }
@@ -273,6 +274,7 @@ URidgePedal::URidgePedal()
 {
 	PartType = ERidgePartType::Pedal;
 	PartName = TEXT("Talus Slab flat pedal");
+	StartAs(TEXT("Talus Slab flat pedal"));
 	Maker = TEXT("Talus Components");
 	MassGrams = 210.f;
 }
@@ -281,6 +283,7 @@ URidgeCrankset::URidgeCrankset()
 {
 	PartType = ERidgePartType::Crankset;
 	PartName = TEXT("Talus Grit DH crankset");
+	StartAs(TEXT("Talus Grit DH crankset"));
 	Maker = TEXT("Talus Components");
 	MassGrams = 820.f;
 }
@@ -323,6 +326,7 @@ URidgeCassette::URidgeCassette()
 {
 	PartType = ERidgePartType::Cassette;
 	PartName = TEXT("Talus DH7 11-25 cassette");
+	StartAs(TEXT("Talus DH7 11-25 cassette"));
 	Maker = TEXT("Talus Components");
 	MassGrams = 240.f;
 }
@@ -360,6 +364,7 @@ URidgeDerailleur::URidgeDerailleur()
 {
 	PartType = ERidgePartType::Derailleur;
 	PartName = TEXT("Talus Shortcage DH7 derailleur");
+	StartAs(TEXT("Talus Shortcage DH7 derailleur"));
 	Maker = TEXT("Talus Components");
 	MassGrams = 280.f;
 }
@@ -398,6 +403,7 @@ URidgeChain::URidgeChain()
 {
 	PartType = ERidgePartType::Chain;
 	PartName = TEXT("Talus Link 7 chain");
+	StartAs(TEXT("Talus Link 7 chain"));
 	Maker = TEXT("Talus Components");
 	MassGrams = 280.f;
 }

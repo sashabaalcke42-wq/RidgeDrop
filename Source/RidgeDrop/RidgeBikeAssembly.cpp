@@ -499,7 +499,7 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 	// Each wheel hangs off its own wheel part at the axle.
 	RearWheelPart = CreateDefaultSubobject<URidgeWheelPart>(TEXT("RearWheelPart"));
 	RearWheelPart->SetupAttachment(Swingarm);
-	RearWheelPart->PartName = TEXT("Talus Gravity DH wheel 27.5 rear");
+	RearWheelPart->SetModel(TEXT("Talus Gravity DH wheel 27.5"));
 	RearWheelPart->TyrePressure = 28.f;
 	RearWheel = CreateDefaultSubobject<UChildActorComponent>(TEXT("RearWheel"));
 	RearWheel->SetupAttachment(RearWheelPart);
@@ -531,8 +531,6 @@ ARidgeBikeAssembly::ARidgeBikeAssembly()
 
 	FrontWheelPart = CreateDefaultSubobject<URidgeWheelPart>(TEXT("FrontWheelPart"));
 	FrontWheelPart->SetupAttachment(ForkSlider);
-	FrontWheelPart->PartName = TEXT("Talus Gravity DH wheel 29 front");
-	FrontWheelPart->MassGrams = 2100.f;
 	FrontWheelPart->TyrePressure = 25.f;
 	FrontWheel = CreateDefaultSubobject<UChildActorComponent>(TEXT("FrontWheel"));
 	FrontWheel->SetupAttachment(FrontWheelPart);
@@ -626,18 +624,7 @@ void ARidgeBikeAssembly::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 
-	RestoreDesignedAttachments();
-	PrepareWheels();
-	PlacePivots();
-	FindLinkageRange();
-	BuildLeverage();
-	ResetSuspension();
-	MakePaints();
-	BuildReferenceParts();
-	BuildAirShock();
-	BuildChain();
-	ShowShockType();
-	UpdatePose();
+	Rebuild();
 }
 
 void ARidgeBikeAssembly::BeginPlay()
@@ -646,18 +633,7 @@ void ARidgeBikeAssembly::BeginPlay()
 
 	// Play runs on a copy of the level, which does not carry the parts made in the editor (they are transient) nor the
 	// linkage range worked out there, so build them again here.
-	RestoreDesignedAttachments();
-	PrepareWheels();
-	PlacePivots();
-	FindLinkageRange();
-	BuildLeverage();
-	ResetSuspension();
-	MakePaints();
-	BuildReferenceParts();
-	BuildAirShock();
-	BuildChain();
-	ShowShockType();
-	UpdatePose();
+	Rebuild();
 
 	// Tick after the rear wheel, so the cassette follows its spin in the same frame.
 	if (ARidgeWheel* Wheel = GetRearWheel())
@@ -843,7 +819,9 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 		{
 			Wheel->bTestSpin = false;
 			RearWheelSpeed *= FMath::Exp(-0.15f * DeltaSeconds);
-			RearWheelSpeed = Cassette->DriveHub(DeltaSeconds, Cadence * 6.f * GetGearRatio(), RearWheelSpeed);
+			// Without the chain (or with the cranks off) pedalling turns nothing.
+			const bool bDrive = Chain->IsOnBike() && Crankset->IsOnBike() && Cassette->IsOnBike();
+			RearWheelSpeed = Cassette->DriveHub(DeltaSeconds, bDrive ? Cadence * 6.f * GetGearRatio() : 0.f, RearWheelSpeed);
 			// The rear brake only slows it while freewheeling (the test rider's legs win while pedalling).
 			if (!Cassette->IsDriving())
 			{
@@ -2003,6 +1981,11 @@ float ARidgeBikeAssembly::GetBrakeTorque(bool bFront) const
 	// Two pads, one each side of the rotor, grip it a centimetre in from its edge.
 	const float PadRadius = 0.01f * (0.5f * (bFront ? FrontRotorDiameter : RearRotorDiameter) - 1.f);
 	const URidgeBrakeLever* Lever = GetBrakeLever(bFront);
+	// Without the lever or its hose there is nothing to push the oil to the caliper.
+	if (!Lever->IsOnBike() || !GetBrakeHose(bFront)->IsOnBike())
+	{
+		return 0.f;
+	}
 	return 2.f * Lever->PadFriction * Lever->GetClampForce() * PadRadius;
 }
 
@@ -2195,4 +2178,109 @@ void ARidgeBikeAssembly::SettleHoses()
 	{
 		Hose->Settle();
 	}
+}
+
+void ARidgeBikeAssembly::Rebuild()
+{
+	// Any part swapped for another product takes its specs first; then the whole bike is built round the parts.
+	TArray<URidgePart*> Parts;
+	GetComponents<URidgePart>(Parts);
+	for (URidgePart* Part : Parts)
+	{
+		Part->ApplyModel();
+	}
+	RestoreDesignedAttachments();
+	PrepareWheels();
+	PlacePivots();
+	FindLinkageRange();
+	BuildLeverage();
+	ResetSuspension();
+	MakePaints();
+	BuildReferenceParts();
+	BuildAirShock();
+	BuildChain();
+	ShowShockType();
+	UpdatePose();
+	ShowFittedParts();
+}
+
+bool ARidgeBikeAssembly::SwapPart(URidgePart* Part, FName NewModel)
+{
+	if (!Part || Part->GetOwner() != this || !Part->SetModel(NewModel))
+	{
+		return false;
+	}
+	Rebuild();
+	return true;
+}
+
+void ARidgeBikeAssembly::SetPartFitted(URidgePart* Part, bool bFitted)
+{
+	if (Part && Part->GetOwner() == this)
+	{
+		Part->bFitted = bFitted;
+		ShowFittedParts();
+		if (bFitted)
+		{
+			// Back on: rebuild, so everything that was hidden for its own reasons (the shock type not in use...) is again.
+			Rebuild();
+		}
+	}
+}
+
+void ARidgeBikeAssembly::ShowFittedParts()
+{
+	// A part taken off takes everything fitted to it with it: hide every piece below it, and the wheels hanging there.
+	static const FName HiddenTag(TEXT("RidgeOffTheBike"));
+	TArray<URidgePart*> Parts;
+	GetComponents<URidgePart>(Parts);
+	TArray<USceneComponent*> Below;
+	for (URidgePart* Part : Parts)
+	{
+		const bool bShow = Part->IsOnBike();
+		Below.Reset();
+		Part->GetChildrenComponents(true, Below);
+		for (USceneComponent* Each : Below)
+		{
+			if (UPrimitiveComponent* Piece = Cast<UPrimitiveComponent>(Each))
+			{
+				if (!bShow && !Piece->ComponentHasTag(HiddenTag))
+				{
+					Piece->ComponentTags.Add(HiddenTag);
+					Piece->SetVisibility(false);
+					Piece->SetHiddenInGame(true);
+				}
+				else if (bShow && Piece->ComponentHasTag(HiddenTag) && IsPartShown(Piece))
+				{
+					Piece->ComponentTags.Remove(HiddenTag);
+					Piece->SetVisibility(true);
+					Piece->SetHiddenInGame(false);
+				}
+			}
+			if (UChildActorComponent* Holder = Cast<UChildActorComponent>(Each))
+			{
+				if (AActor* Child = Holder->GetChildActor())
+				{
+					Child->SetActorHiddenInGame(!bShow);
+#if WITH_EDITOR
+					Child->SetIsTemporarilyHiddenInEditor(!bShow);
+#endif
+				}
+			}
+		}
+	}
+	// The model's wheel parts hang on the wheels' spinning parts, which belong to the wheel actors hidden above.
+}
+
+bool ARidgeBikeAssembly::IsPartShown(const USceneComponent* Piece) const
+{
+	// Shown again only if no part it hangs from is still off the bike.
+	for (const USceneComponent* Each = Piece; Each; Each = Each->GetAttachParent())
+	{
+		if (const URidgePart* Part = Cast<URidgePart>(Each))
+		{
+			return Part->IsOnBike();
+		}
+	}
+	return true;
 }

@@ -4,6 +4,7 @@ URidgeFork::URidgeFork()
 {
 	PartType = ERidgePartType::Fork;
 	PartName = TEXT("Talus Summit DH fork 203");
+	StartAs(TEXT("Talus Summit DH fork 203"));
 	Maker = TEXT("Talus Components");
 	MassGrams = 2800.f;
 }
@@ -12,6 +13,7 @@ URidgeShock::URidgeShock()
 {
 	PartType = ERidgePartType::Shock;
 	PartName = TEXT("Talus Piston DH shock 250x75");
+	StartAs(TEXT("Talus Piston DH shock 250x75"));
 	Maker = TEXT("Talus Components");
 	MassGrams = 1050.f;
 }
@@ -20,6 +22,7 @@ URidgeHandlebar::URidgeHandlebar()
 {
 	PartType = ERidgePartType::Handlebar;
 	PartName = TEXT("Talus Wide 800 bar and stem");
+	StartAs(TEXT("Talus Wide 800 bar and stem"));
 	Maker = TEXT("Talus Components");
 	MassGrams = 450.f;
 }
@@ -28,6 +31,7 @@ URidgeBrakeLever::URidgeBrakeLever()
 {
 	PartType = ERidgePartType::BrakeLever;
 	PartName = TEXT("Talus Grip4 DH brake lever");
+	StartAs(TEXT("Talus Grip4 DH brake lever"));
 	Maker = TEXT("Talus Components");
 	MassGrams = 120.f;
 }
@@ -57,7 +61,8 @@ float URidgeBrakeLever::GetClampForce() const
 URidgeWheelPart::URidgeWheelPart()
 {
 	PartType = ERidgePartType::Wheel;
-	PartName = TEXT("Talus Gravity DH wheel");
+	PartName = TEXT("Talus Gravity DH wheel 29");
+	StartAs(TEXT("Talus Gravity DH wheel 29"));
 	Maker = TEXT("Talus Components");
-	MassGrams = 2300.f;
+	MassGrams = 2100.f;
 }

@@ -2020,4 +2020,69 @@ bool FRidgeAssemblyHoseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Bars still straight"), Bike->SteerAngle == 0.f);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyModularTest, "RidgeDrop.Assembly.PartsSwapAndComeOff",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyModularTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	// Every part comes in at least two products, and starts as one of them.
+	TArray<URidgePart*> Parts;
+	Bike->GetComponents<URidgePart>(Parts);
+	for (const URidgePart* Part : Parts)
+	{
+		const TArray<FName> Options = Part->GetModelOptions();
+		TestTrue(FString::Printf(TEXT("%s comes in at least two products and is one of them (%s)"), *Part->GetName(), *Part->Model.ToString()), Options.Num() >= 2 && Options.Contains(Part->Model));
+	}
+
+	// Swap the cassette for an 11-24: its specs, name and maker change, and our cogs are rebuilt to fit.
+	URidgeCassette* Cassette = Bike->GetCassette();
+	TestFalse(TEXT("A product of another kind is refused"), Bike->SwapPart(Cassette, TEXT("Talus Summit DH fork 203")));
+	TestTrue(TEXT("Swap the cassette"), Bike->SwapPart(Cassette, TEXT("Kessel DH7 11-24 cassette")));
+	TestEqual(TEXT("Biggest cog now 24 teeth"), Cassette->CogTeeth.Last(), 24);
+	TestEqual(TEXT("Maker changed"), Cassette->Maker, FString(TEXT("Kessel")));
+	TestTrue(TEXT("Our biggest cog rebuilt with 24 teeth"), Bike->GetOurCogs().Num() == 7 && Bike->GetOurCogs().Last()->GetStaticMesh()->GetName().Contains(TEXT("24T")));
+	TestTrue(TEXT("Chain still a whole number of links"), Bike->GetChainLinkCount() % 2 == 0 && Bike->GetChainPins().Num() == Bike->GetChainLinkCount());
+
+	// Swap the derailleur for one with 14-tooth jockey wheels.
+	TestTrue(TEXT("Swap the derailleur"), Bike->SwapPart(Bike->GetDerailleur(), TEXT("Kessel Clutch DH7 derailleur")));
+	TestTrue(TEXT("Jockey wheels rebuilt with 14 teeth"), Bike->GetOurPulley(true)->GetStaticMesh()->GetName().Contains(TEXT("14T")));
+
+	// Take the front hose off: the brake stops working and the hose disappears; put it back and it works again.
+	Bike->FrontBrake = 1.f;
+	Bike->UpdatePose();
+	const float Torque = Bike->GetBrakeTorque(true);
+	Bike->SetPartFitted(Bike->GetBrakeHose(true), false);
+	TestEqual(TEXT("No braking without the hose"), Bike->GetBrakeTorque(true), 0.f);
+	TestFalse(TEXT("The hose is gone"), Bike->GetBrakeHose(true)->GetTube()->IsVisible());
+	Bike->SetPartFitted(Bike->GetBrakeHose(true), true);
+	Bike->FrontBrake = 1.f;
+	Bike->UpdatePose();
+	TestTrue(TEXT("Braking again with the hose back"), FMath::IsNearlyEqual(Bike->GetBrakeTorque(true), Torque, 1.f) && Torque > 0.f);
+	TestTrue(TEXT("The hose is back"), Bike->GetBrakeHose(true)->GetTube()->IsVisible());
+
+	// Take the fork off: everything fitted to it goes with it, the front wheel too.
+	Bike->SetPartFitted(Bike->GetFork(), false);
+	TestTrue(TEXT("Front wheel goes with the fork"), Bike->GetFrontWheel()->IsHidden());
+	TestFalse(TEXT("The front wheel part is off the bike with it"), Bike->GetWheelPart(true)->IsOnBike());
+	Bike->SetPartFitted(Bike->GetFork(), true);
+	TestFalse(TEXT("Front wheel back with the fork"), Bike->GetFrontWheel()->IsHidden());
+
+	// Without the chain, pedalling doesn't turn the rear wheel.
+	Bike->SetPartFitted(Bike->GetChain(), false);
+	Bike->bTestMotion = true;
+	for (int32 Frame = 0; Frame < 60; ++Frame)
+	{
+		Bike->Tick(1.f / 60.f);
+	}
+	TestTrue(TEXT("No chain: the rear wheel stays still while the rider pedals"), FMath::Abs(Bike->GetRearWheelSpeed()) < 1.f);
+	return true;
+}
+
 #endif
