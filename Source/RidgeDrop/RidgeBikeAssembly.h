@@ -283,6 +283,10 @@ public:
 	const TArray<TObjectPtr<UStaticMeshComponent>>& GetOurCogs() const { return OurCogs; }
 	UStaticMeshComponent* GetOurPulley(bool bUpper) const { return bUpper ? OurUpperPulley : OurLowerPulley; }
 
+	/** A brake hose's centre line right now (bike space, lever to caliper), and the hose itself. */
+	const TArray<FVector>& GetHoseLine(bool bFront) const { return HoseLines[bFront ? 0 : 1]; }
+	UProceduralMeshComponent* GetHose(bool bFront) const { return Hoses[bFront ? 0 : 1]; }
+
 	/** Shock length eye to eye right now (cm). */
 	UFUNCTION(BlueprintPure, Category = "Pose")
 	float GetShockLength() const;
@@ -572,6 +576,16 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> OurUpperPulley;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> OurLowerPulley;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> OurCagePlates;
+	/** The brake hoses (front, rear), the model's calipers they run to, and each hose's centre line right now (bike space). */
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Hoses[2];
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> FrontCalipers;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> RearCalipers;
+	TArray<FVector> HoseLines[2];
+	int32 HoseVertexCount[2] = {};
+	bool bHoseMeshMade = false;
+	void BuildHoses();
+	void UpdateHoses();
+	TArray<FVector> HoseRoute(bool bFront) const;
 	float EndMass(bool bFront) const;
 	float WheelDampingForce(bool bFront, float TravelUsed, float CompressionSpeed) const;
 

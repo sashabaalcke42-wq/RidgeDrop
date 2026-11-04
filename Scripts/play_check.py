@@ -43,9 +43,14 @@ DRIVE = (unreal.Vector(-22, 80, 36), unreal.Rotator(pitch=-2, yaw=-90, roll=0))
 DERAILLEUR = (unreal.Vector(-40, 30, 31), unreal.Rotator(pitch=-5, yaw=-100, roll=0))
 CHAINRING = (unreal.Vector(3, 32, 40), unreal.Rotator(pitch=-8, yaw=-95, roll=0))
 REAR_ANGLE = (unreal.Vector(-85, 45, 55), unreal.Rotator(pitch=-24, yaw=-44, roll=0))
+# The brake hoses: the whole bike from the left (rear hose), and the front end from the front left (front hose).
+HOSES_LEFT = (unreal.Vector(10, -170, 60), unreal.Rotator(pitch=-5, yaw=90, roll=0))
+HOSE_FRONT = (unreal.Vector(110, -70, 95), unreal.Rotator(pitch=-18, yaw=150, roll=0))
 # Name, shock, rear compression, camera and (drivetrain shots) crank angle. The drivetrain ones go first: on the home PC
 # only the first few screenshots come reliably.
 SHOTS = [
+    ("hoses_left", "COIL", 0.0, HOSES_LEFT, 30.0),
+    ("hose_front", "COIL", 0.0, HOSE_FRONT, 30.0),
     ("drive_right_rest", "COIL", 0.0, DRIVE, 30.0),
     ("drive_right_full", "COIL", 1.0, DRIVE, 30.0),
     ("derailleur_close", "COIL", 0.0, DERAILLEUR, 30.0),

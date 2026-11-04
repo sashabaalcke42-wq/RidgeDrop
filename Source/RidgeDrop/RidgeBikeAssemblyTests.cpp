@@ -1912,4 +1912,67 @@ bool FRidgeAssemblySprocketTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyHoseTest, "RidgeDrop.Assembly.BrakeHosesFollowTheBike",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyHoseTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	auto Length = [](const TArray<FVector>& Line)
+	{
+		float Total = 0.f;
+		for (int32 Index = 1; Index < Line.Num(); ++Index)
+		{
+			Total += FVector::Dist(Line[Index - 1], Line[Index]);
+		}
+		return Total;
+	};
+	for (const bool bFront : { true, false })
+	{
+		const TCHAR* Which = bFront ? TEXT("Front") : TEXT("Rear");
+		Bike->SteerAngle = 0.f;
+		Bike->ForkCompression = 0.f;
+		Bike->RearCompression = 0.f;
+		Bike->UpdatePose();
+		const TArray<FVector> Rest = Bike->GetHoseLine(bFront);
+		UProceduralMeshComponent* Hose = Bike->GetHose(bFront);
+		if (!TestTrue(FString::Printf(TEXT("%s hose is there"), Which), Rest.Num() > 10 && Hose && Hose->GetNumSections() > 0 && Hose->IsVisible()))
+		{
+			continue;
+		}
+		const float RestLength = Length(Rest);
+		// It starts at its lever and ends at its caliper, which are on the bike's side for that brake.
+		const FVector Lever = Bike->GetActorTransform().InverseTransformPosition(Bike->GetBrakeLever(bFront)->GetComponentLocation());
+		AddInfo(FString::Printf(TEXT("%s hose: %.0f cm, from %s (lever at %s) to %s"), Which, RestLength, *Rest[0].ToCompactString(), *Lever.ToCompactString(), *Rest.Last().ToCompactString()));
+		TestTrue(TEXT("Starts at its lever"), FVector::Dist(Rest[0], Lever) < 4.f);
+		TestTrue(TEXT("Ends at the caliper, by its wheel"), bFront ? Rest.Last().X > 40.f : Rest.Last().X < -30.f);
+		TestTrue(TEXT("A believable length (40 to 220 cm)"), RestLength > 40.f && RestLength < 220.f);
+		// Turning the bars and working the suspension moves its ends; its length changes only a little (the loop takes it up).
+		float Most = RestLength;
+		float Least = RestLength;
+		for (const float Steer : { -40.f, 40.f })
+		{
+			for (const float Squash : { 0.f, 1.f })
+			{
+				Bike->SteerAngle = Steer;
+				Bike->ForkCompression = Squash;
+				Bike->RearCompression = Squash;
+				Bike->UpdatePose();
+				Most = FMath::Max(Most, Length(Bike->GetHoseLine(bFront)));
+				Least = FMath::Min(Least, Length(Bike->GetHoseLine(bFront)));
+				TestTrue(TEXT("Still ends at the lever as it moves"), FVector::Dist(Bike->GetHoseLine(bFront)[0],
+					Bike->GetActorTransform().InverseTransformPosition(Bike->GetBrakeLever(bFront)->GetComponentLocation())) < 4.f);
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%s hose length from %.0f to %.0f cm as the bars turn and the suspension works"), Which, Least, Most));
+		TestTrue(TEXT("Length changes under 20%"), (Most - Least) / RestLength < 0.2f);
+	}
+	return true;
+}
+
 #endif
