@@ -135,9 +135,35 @@ public:
 
 	float GetSpinAngle() const { return SpinAngle; }
 
+	// --- Freehub (P2): the cassette sits on a ratchet in the rear hub. Pedalling, its pawls catch and drive the wheel;
+	// coasting, the wheel runs on ahead and the pawls click over the ratchet, so the cassette, chain and cranks stay still.
+
+	/** Places round the ratchet where the pawls can catch: more means less dead pedal stroke before it drives. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Freehub", meta = (ClampMin = "6", ClampMax = "200"))
+	int32 EngagementPoints = 54;
+
+	/**
+	 * Moves the cassette on by DeltaSeconds at CassetteSpeed (degrees a second, turned by the chain) against a rear
+	 * wheel turning at WheelSpeed. Returns the wheel's speed afterwards: the cassette's while the pawls drive it,
+	 * unchanged while it freewheels.
+	 */
+	float DriveHub(float DeltaSeconds, float CassetteSpeed, float WheelSpeed);
+
+	/** True while the pawls are caught and the chain drives the wheel. */
+	bool IsDriving() const { return bDriving; }
+
+	/** How far the wheel has run ahead of the cassette since the pawls last caught (degrees). */
+	float GetHubLead() const { return HubLead; }
+
+	/** Pawl clicks so far while freewheeling (for the hub's buzz later). */
+	int32 GetClicks() const { return Clicks; }
+
 private:
 	int32 GearIndex() const;
 	float SpinAngle = 0.f;
+	float HubLead = 0.f;
+	bool bDriving = true;
+	int32 Clicks = 0;
 };
 
 /**

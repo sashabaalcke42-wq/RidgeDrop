@@ -215,6 +215,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pose")
 	bool bTestMotion = true;
 
+	/** In test motion, how fast the rider pedals (crank turns a minute) during the 3 s of every 6 that they pedal. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pose", meta = (ClampMin = "0", ClampMax = "150"))
+	float TestCadence = 60.f;
+
+	/** The rear wheel's speed right now (degrees a second, forward), while test motion drives it. */
+	float GetRearWheelSpeed() const { return RearWheelSpeed; }
+
 	/** Moves the steering, fork, rear linkage, shock and cranks to SteerAngle, ForkCompression, RearCompression and CrankAngle. */
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	void UpdatePose();
@@ -551,6 +558,7 @@ private:
 
 	/** True while the cranks are turning, pulling the chain's top run straight. */
 	bool bChainDriven = false;
+	float RearWheelSpeed = 0.f;
 
 	/** Where the bike was and how fast it went last frame, for the acceleration the chain feels. */
 	FVector LastActorLocation = FVector::ZeroVector;

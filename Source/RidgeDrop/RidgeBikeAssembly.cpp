@@ -774,25 +774,32 @@ void ARidgeBikeAssembly::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	// The cassette turns with the rear wheel (the wheel ticks first, see BeginPlay).
-	if (const ARidgeWheel* Wheel = GetRearWheel())
+	// Out of test motion the cassette simply turns with the rear wheel, as if its pawls were caught (the wheel ticks
+	// first, see BeginPlay).
+	if (!bTestMotion)
 	{
-		Cassette->SetSpinAngle(Wheel->GetSpinAngle());
+		if (const ARidgeWheel* Wheel = GetRearWheel())
+		{
+			Cassette->SetSpinAngle(Wheel->GetSpinAngle());
+		}
 	}
 
 	if (bTestMotion)
 	{
-		// Bars sway 20 degrees each way every 8 s; the fork works through its travel every 4 s and the rear every 6 s.
+		// Bars sway 20 degrees each way every 8 s; the suspension rides over test bumps (or, without them, the fork
+		// works through its travel every 4 s and the rear every 6 s).
 		TestMotionTime += DeltaSeconds;
-		// The cranks follow however far the rear wheel's test spin turned it, slower by the gear ratio.
-		if (const ARidgeWheel* Wheel = GetRearWheel())
+		// The rider pedals at TestCadence for 3 s, then coasts for 3 s. The cranks pull the chain, the chain turns the
+		// cassette, and the freehub drives the rear wheel or lets it run on (the wheel is up on a stand, so it slows
+		// gently while coasting).
+		const float Cadence = FMath::Fmod(TestMotionTime, 6.f) < 3.f ? TestCadence : 0.f;
+		TestCrankAngle = FMath::Fmod(TestCrankAngle + Cadence * 6.f * DeltaSeconds, 360.f);
+		if (ARidgeWheel* Wheel = GetRearWheel())
 		{
-			const float Spin = Wheel->GetSpinAngle();
-			if (LastRearSpinAngle >= 0.f)
-			{
-				TestCrankAngle = FMath::Fmod(TestCrankAngle + FMath::UnwindDegrees(Spin - LastRearSpinAngle) / GetGearRatio() + 360.f, 360.f);
-			}
-			LastRearSpinAngle = Spin;
+			Wheel->bTestSpin = false;
+			RearWheelSpeed *= FMath::Exp(-0.15f * DeltaSeconds);
+			RearWheelSpeed = Cassette->DriveHub(DeltaSeconds, Cadence * 6.f * GetGearRatio(), RearWheelSpeed);
+			Wheel->SetSpinAngle(Wheel->GetSpinAngle() + RearWheelSpeed * DeltaSeconds);
 		}
 		float FrontUsed = 0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 4.f);
 		float RearUsed = 0.5f - 0.5f * FMath::Cos(TestMotionTime * 2.f * PI / 6.f);

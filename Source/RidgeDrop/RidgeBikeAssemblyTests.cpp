@@ -398,7 +398,7 @@ bool FRidgeAssemblyCranksTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// Test motion: the cranks follow the rear wheel's spin, slower by the gear ratio (32 / 11 teeth).
+	// Test motion: the rider pedals and the chain drives the rear wheel, faster by the gear ratio (32 / 11 teeth).
 	Bike->CrankAngle = 0.f;
 	Bike->UpdatePose();
 	ARidgeWheel* Rear = Bike->GetRearWheel();
@@ -406,7 +406,6 @@ bool FRidgeAssemblyCranksTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	Rear->bTestSpin = true;
 	Bike->bTestMotion = true;
 	Bike->Tick(0.f);
 	const float WheelStart = Rear->GetSpinAngle();
@@ -419,11 +418,11 @@ bool FRidgeAssemblyCranksTest::RunTest(const FString& Parameters)
 		WheelTurned += FMath::UnwindDegrees(Rear->GetSpinAngle() - Last);
 		Last = Rear->GetSpinAngle();
 	}
-	const float Expected = WheelTurned * 11.f / 32.f;
-	AddInfo(FString::Printf(TEXT("Gear ratio %.2f: wheel turned %.0f deg, cranks %.1f deg (expected %.1f)"), Bike->GetGearRatio(), WheelTurned, Bike->GetCurrentCrankAngle(), Expected));
+	const float Expected = Bike->GetCurrentCrankAngle() * 32.f / 11.f;
+	AddInfo(FString::Printf(TEXT("Gear ratio %.2f: cranks turned %.1f deg, wheel %.0f deg (expected %.0f)"), Bike->GetGearRatio(), Bike->GetCurrentCrankAngle(), WheelTurned, Expected));
 	TestTrue(TEXT("Gear ratio is 32 / 11"), FMath::IsNearlyEqual(Bike->GetGearRatio(), 32.f / 11.f, 1e-4f));
-	TestTrue(TEXT("The wheel turned during the test"), WheelTurned > 100.f);
-	TestTrue(TEXT("Test motion turns the cranks by the wheel's turn over the gear ratio"), FMath::IsNearlyEqual(Bike->GetCurrentCrankAngle(), Expected, 0.5f));
+	TestTrue(TEXT("The cranks turned during the test"), Bike->GetCurrentCrankAngle() > 100.f);
+	TestTrue(TEXT("Pedalling turns the rear wheel by the cranks' turn times the gear ratio"), FMath::IsNearlyEqual(WheelTurned, Expected, 2.f));
 	TestTrue(TEXT("Test motion leaves the crank setting alone"), Bike->CrankAngle == 0.f);
 	return true;
 }
@@ -1721,6 +1720,78 @@ bool FRidgeAssemblySuspensionPhysicsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("It doesn't bottom out on a 10 cm bump"), Deepest < 0.95f * ForkTravel);
 	TestTrue(TEXT("Back at sag within 2.5 s"), FMath::Abs(Bike->GetSimulatedTravel(true) - Sag) < 0.3f);
 	TestTrue(TEXT("It settles without bouncing about (at most 4 passes through sag)"), Crossings <= 4);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeAssemblyFreehubTest, "RidgeDrop.Assembly.FreehubCoastsAndEngages",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeAssemblyFreehubTest::RunTest(const FString& Parameters)
+{
+	FScratchWorld Scratch;
+	ARidgeBikeAssembly* Bike = Scratch.SpawnBike();
+	if (!TestNotNull(TEXT("Bike spawned"), Bike))
+	{
+		return false;
+	}
+	URidgeCassette* Cassette = Bike->GetCassette();
+	const float Step = 360.f / Cassette->EngagementPoints;
+	const float Dt = 1.f / 120.f;
+
+	// Pedalling from a standstill: the pawls drive the wheel at the cassette's speed.
+	float Wheel = 0.f;
+	for (int32 Frame = 0; Frame < 60; ++Frame)
+	{
+		Wheel = Cassette->DriveHub(Dt, 1000.f, Wheel);
+	}
+	TestTrue(TEXT("Pedalling drives the wheel"), Cassette->IsDriving() && FMath::IsNearlyEqual(Wheel, 1000.f));
+
+	// Coasting: the cassette (and chain and cranks) stop, the wheel runs on, and the pawls click over the ratchet.
+	const float CassetteStopped = Cassette->GetSpinAngle();
+	for (int32 Frame = 0; Frame < 60; ++Frame)
+	{
+		Wheel = Cassette->DriveHub(Dt, 0.f, Wheel);
+	}
+	AddInfo(FString::Printf(TEXT("Coasting half a second at 1000 deg/s: %d clicks (%d expected)"), Cassette->GetClicks(), FMath::FloorToInt(500.f / Step)));
+	TestFalse(TEXT("Coasting freewheels"), Cassette->IsDriving());
+	TestTrue(TEXT("The wheel keeps its speed"), FMath::IsNearlyEqual(Wheel, 1000.f));
+	TestTrue(TEXT("The cassette stays still"), FMath::IsNearlyEqual(Cassette->GetSpinAngle(), CassetteStopped));
+	TestTrue(TEXT("One click per engagement point passed"), FMath::Abs(Cassette->GetClicks() - FMath::FloorToInt(500.f / Step)) <= 1);
+
+	// Pedalling slower than the wheel turns still freewheels.
+	Wheel = Cassette->DriveHub(Dt, 500.f, Wheel);
+	TestFalse(TEXT("Pedalling slower than the wheel doesn't drive it"), Cassette->IsDriving());
+
+	// The wheel slows on the stand; the pawls catch again only when the cassette has closed the gap to a pawl place:
+	// a dead stroke under one engagement step.
+	const float LeadBefore = Cassette->GetHubLead();
+	float CassetteTurned = 0.f;
+	Wheel = 400.f;
+	for (int32 Frame = 0; Frame < 120 && !Cassette->IsDriving(); ++Frame)
+	{
+		Wheel = Cassette->DriveHub(Dt, 500.f, Wheel);
+		CassetteTurned += 100.f * Dt;
+	}
+	const float Dead = LeadBefore - Cassette->GetHubLead();
+	AddInfo(FString::Printf(TEXT("Caught after the cassette gained %.1f deg on the wheel (engagement step %.1f deg)"), Dead, Step));
+	TestTrue(TEXT("The pawls catch again"), Cassette->IsDriving() && FMath::IsNearlyEqual(Wheel, 500.f));
+	TestTrue(TEXT("Dead stroke under one engagement step"), Dead >= 0.f && Dead <= Step + 0.01f);
+	TestTrue(TEXT("Caught on a pawl place"), FMath::IsNearlyZero(FMath::Fmod(Cassette->GetHubLead() + 1e-3f, Step), 0.01f));
+
+	// In Play's test motion: the rear wheel keeps turning while the cranks stand still in the coasting half.
+	Bike->bTestMotion = true;
+	for (int32 Frame = 0; Frame < 200; ++Frame)
+	{
+		Bike->Tick(1.f / 60.f);
+	}
+	const float CrankCoasting = Bike->GetCurrentCrankAngle();
+	const float WheelCoasting = Bike->GetRearWheel()->GetSpinAngle();
+	for (int32 Frame = 0; Frame < 30; ++Frame)
+	{
+		Bike->Tick(1.f / 60.f);
+	}
+	TestTrue(TEXT("Coasting in test motion: cranks still"), FMath::IsNearlyEqual(Bike->GetCurrentCrankAngle(), CrankCoasting, 0.01f));
+	TestTrue(TEXT("Coasting in test motion: rear wheel still turning"), Bike->GetRearWheelSpeed() > 100.f && !FMath::IsNearlyEqual(Bike->GetRearWheel()->GetSpinAngle(), WheelCoasting, 1.f));
 	return true;
 }
 

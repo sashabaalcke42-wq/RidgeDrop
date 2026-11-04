@@ -496,3 +496,37 @@ void URidgeChain::Simulate(float DeltaSeconds, const FVector& Felt)
 	}
 	LaySwung();
 }
+
+float URidgeCassette::DriveHub(float DeltaSeconds, float CassetteSpeed, float WheelSpeed)
+{
+	SetSpinAngle(SpinAngle + CassetteSpeed * DeltaSeconds);
+	const float Step = 360.f / FMath::Max(EngagementPoints, 1);
+	if (bDriving && CassetteSpeed >= WheelSpeed)
+	{
+		// Caught: the chain turns the wheel.
+		return CassetteSpeed;
+	}
+	// Freewheeling: the wheel runs on, or the cassette closes the gap to the next pawl place.
+	bDriving = false;
+	const float Before = HubLead;
+	HubLead += (WheelSpeed - CassetteSpeed) * DeltaSeconds;
+	if (HubLead > Before)
+	{
+		Clicks += FMath::FloorToInt(HubLead / Step) - FMath::FloorToInt(Before / Step);
+	}
+	else
+	{
+		const float CatchAt = FMath::FloorToFloat(Before / Step + 1e-4f) * Step;
+		if (HubLead <= CatchAt)
+		{
+			HubLead = CatchAt;
+			bDriving = true;
+			return CassetteSpeed;
+		}
+	}
+	if (HubLead > 720.f)
+	{
+		HubLead = FMath::Fmod(HubLead, 360.f);
+	}
+	return WheelSpeed;
+}
