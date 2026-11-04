@@ -145,6 +145,20 @@ public:
 	USceneComponent* GetSpin() const { return Spin; }
 	UInstancedStaticMeshComponent* GetSpokes() const { return Spokes; }
 	UProceduralMeshComponent* GetRim() const { return Rim; }
+
+	/** The see-through disc that stands in for the spokes when the wheel spins fast, and how fast it spins (degrees a second). */
+	UStaticMeshComponent* GetSpokeBlur() const { return SpokeBlur; }
+	float GetSpinSpeed() const { return SpinSpeed; }
+
+	/**
+	 * Thin spokes can't be drawn steadily when they sweep a long way between frames (they break up and seem to
+	 * vanish in places), so between these speeds (degrees a second) they fade into a blurred disc, as a camera sees them.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "0"))
+	float SpokeBlurStartSpeed = 250.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wheel", meta = (ClampMin = "1"))
+	float SpokeBlurFullSpeed = 600.f;
 	UProceduralMeshComponent* GetTyre() const { return Tyre; }
 	UStaticMeshComponent* GetRotor() const { return Rotor; }
 
@@ -186,6 +200,17 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Wheel|Parts")
 	TObjectPtr<UProceduralMeshComponent> Tyre;
+
+	UPROPERTY(VisibleAnywhere, Category = "Wheel|Parts")
+	TObjectPtr<UStaticMeshComponent> SpokeBlur;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SpokeBlurMaterial;
+
+	void UpdateSpokeBlur(float DeltaSeconds);
+	float SpinSpeed = 0.f;
+	float LastTickSpinAngle = 0.f;
+	bool bSpokesWanted = true;
 
 	UPROPERTY(VisibleAnywhere, Category = "Wheel|Parts")
 	TObjectPtr<UStaticMeshComponent> Rotor;

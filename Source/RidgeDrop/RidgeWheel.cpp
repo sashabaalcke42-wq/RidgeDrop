@@ -73,6 +73,15 @@ ARidgeWheel::ARidgeWheel()
 	Tyre = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Tyre"));
 	Tyre->SetupAttachment(Spin);
 	RidgeWheel::MakeVisualOnly(Tyre);
+
+	// A thin see-through disc from hub to rim, shown in place of the spokes when the wheel spins fast. It doesn't need to turn.
+	SpokeBlur = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SpokeBlur"));
+	SpokeBlur->SetupAttachment(AxleCenter);
+	SpokeBlur->SetStaticMesh(CylinderMesh.Object);
+	SpokeBlur->SetRelativeRotation(RidgeWheel::AlongAxle);
+	SpokeBlur->SetCastShadow(false);
+	SpokeBlur->SetVisibility(false);
+	RidgeWheel::MakeVisualOnly(SpokeBlur);
 }
 
 void ARidgeWheel::OnConstruction(const FTransform& Transform)
@@ -110,6 +119,7 @@ void ARidgeWheel::Tick(float DeltaSeconds)
 	{
 		SetSpinAngle(SpinAngle + TestSpinSpeedDegPerSec * DeltaSeconds);
 	}
+	UpdateSpokeBlur(DeltaSeconds);
 }
 
 void ARidgeWheel::SetSpinAngle(float Degrees)
@@ -187,7 +197,8 @@ void ARidgeWheel::SetOwnPartsVisible(bool bVisible, bool bKeepSpokesAndRim)
 	{
 		Part->SetVisibility(bVisible);
 	}
-	Spokes->SetVisibility(bVisible || bKeepSpokesAndRim);
+	bSpokesWanted = bVisible || bKeepSpokesAndRim;
+	Spokes->SetVisibility(bSpokesWanted);
 	Rim->SetVisibility(bVisible || bKeepSpokesAndRim);
 }
 
@@ -305,4 +316,36 @@ void ARidgeWheel::ApplyColours()
 	Hub->SetMaterial(0, MetalMaterial);
 	Axle->SetMaterial(0, MetalMaterial);
 	Rotor->SetMaterial(0, MetalMaterial);
+}
+
+void ARidgeWheel::UpdateSpokeBlur(float DeltaSeconds)
+{
+	// How fast the wheel turned since the last frame, whoever turned it (its own test spin or the bike).
+	if (DeltaSeconds > 0.f)
+	{
+		SpinSpeed = FMath::UnwindDegrees(SpinAngle - LastTickSpinAngle) / DeltaSeconds;
+	}
+	LastTickSpinAngle = SpinAngle;
+
+	if (!SpokeBlurMaterial)
+	{
+		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Bike/Materials/M_SpokeBlur.M_SpokeBlur"));
+		if (!Base)
+		{
+			return;   // made by Scripts/make_spoke_blur_material.py; without it the spokes just stay
+		}
+		SpokeBlurMaterial = UMaterialInstanceDynamic::Create(Base, this);
+		SpokeBlur->SetMaterial(0, SpokeBlurMaterial);
+	}
+	// The disc sits in the spokes' middle, from the hub out to where they meet the rim.
+	const FBox Bounds = SpokeBlur->GetStaticMesh() ? SpokeBlur->GetStaticMesh()->GetBoundingBox() : FBox(FVector(-50.f), FVector(50.f));
+	const FVector Size = Bounds.GetSize();
+	SpokeBlur->SetRelativeScale3D(FVector(2.f * RimRadius / Size.X, 2.f * RimRadius / Size.Y, 0.3f / Size.Z));
+	SpokeBlur->SetRelativeLocation(-SpokeBlur->GetRelativeRotation().RotateVector(SpokeBlur->GetRelativeScale3D() * Bounds.GetCenter()));
+
+	const float Blur = FMath::Clamp((FMath::Abs(SpinSpeed) - SpokeBlurStartSpeed) / FMath::Max(SpokeBlurFullSpeed - SpokeBlurStartSpeed, 1.f), 0.f, 1.f);
+	SpokeBlurMaterial->SetScalarParameterValue(TEXT("Opacity"), 0.45f * Blur);
+	SpokeBlur->SetVisibility(bSpokesWanted && Blur > 0.f);
+	// The spokes themselves go once the disc has mostly taken over.
+	Spokes->SetVisibility(bSpokesWanted && Blur < 0.6f);
 }

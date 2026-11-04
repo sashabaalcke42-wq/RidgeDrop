@@ -382,4 +382,40 @@ bool FRidgeWheelPresetsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelSpokeBlurTest, "RidgeDrop.Wheel.FastSpokesBlurIntoADisc",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRidgeWheelSpokeBlurTest::RunTest(const FString& Parameters)
+{
+	using namespace RidgeWheelTest;
+	FScratchWorld Scratch;
+	ARidgeWheel* Wheel = Scratch.SpawnWheel();
+	if (!TestNotNull(TEXT("Wheel spawned"), Wheel))
+	{
+		return false;
+	}
+	// Slowly turning: the spokes show and the blur disc doesn't.
+	Wheel->TestSpinSpeedDegPerSec = 90.f;
+	for (int32 Frame = 0; Frame < 5; ++Frame)
+	{
+		Wheel->Tick(1.f / 30.f);
+	}
+	AddInfo(FString::Printf(TEXT("Slow: %.0f deg/s"), Wheel->GetSpinSpeed()));
+	TestTrue(TEXT("The wheel knows how fast it turns"), FMath::IsNearlyEqual(Wheel->GetSpinSpeed(), 90.f, 1.f));
+	TestTrue(TEXT("Slow: spokes show"), Wheel->GetSpokes()->IsVisible());
+	TestFalse(TEXT("Slow: no blur disc"), Wheel->GetSpokeBlur()->IsVisible());
+
+	// Fast (about 25 km/h on a 29er): the spokes give way to the disc, which spans the spokes.
+	Wheel->TestSpinSpeedDegPerSec = 1000.f;
+	for (int32 Frame = 0; Frame < 5; ++Frame)
+	{
+		Wheel->Tick(1.f / 30.f);
+	}
+	TestFalse(TEXT("Fast: spokes give way"), Wheel->GetSpokes()->IsVisible());
+	TestTrue(TEXT("Fast: blur disc shows"), Wheel->GetSpokeBlur()->IsVisible());
+	TestTrue(TEXT("Fast: disc reaches the rim"), FMath::IsNearlyEqual(Wheel->GetSpokeBlur()->Bounds.BoxExtent.Z, Wheel->RimRadius, 1.f));
+	TestTrue(TEXT("Fast: disc has the see-through material"), Wheel->GetSpokeBlur()->GetMaterial(0) && Wheel->GetSpokeBlur()->GetMaterial(0)->GetBaseMaterial()->GetName() == TEXT("M_SpokeBlur"));
+	return true;
+}
+
 #endif
