@@ -68,6 +68,12 @@ All of these are run from the project folder.
   spin over the gear ratio. `check.ps1 -Shots` now takes 5 drivetrain shots first; on this PC the shot names can be
   paired with the wrong pictures, so look at the pictures themselves.
 
+- Frame N1 (4 Nov, branch `norco-frame`): our own 150 mm four-bar 29er frame, size M (`URidgeFrame`, fictional
+  "Northline Tamarack 150 frame M"), shown by `ARidgeTrailBike` beside the DH bike in L_BikeWorkshop (the DH bike is
+  hidden in game). Pivots are estimates from photos, tuned so 15 cm travel = 5.25 cm stroke. Tests: `RidgeDrop.Frame`.
+  On the laptop's D: copy the DH bike's reference model does not load in tests, so `RidgeDrop.Assembly` fails there
+  (also on untouched main).
+
 ## Next
 
 1. B5c polish (optional): smooth lathe shapes for the shock.

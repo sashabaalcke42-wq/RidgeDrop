@@ -97,6 +97,9 @@ namespace RidgePartCatalogue
 				{ { TEXT("PulleyTeeth"), TEXT("12") }, { TEXT("PulleyGap"), TEXT("0.5") } } },
 			{ ERidgePartType::Derailleur, TEXT("Kessel Clutch DH7 derailleur"), TEXT("Kessel"), 300.f,
 				{ { TEXT("PulleyTeeth"), TEXT("14") }, { TEXT("PulleyGap"), TEXT("0.6") } } },
+
+			// Frame step N1: our own 150 mm aluminium four-bar 29er, size M (geometry in RidgeFrame.h).
+			{ ERidgePartType::Frame, TEXT("Northline Tamarack 150 frame M"), TEXT("Northline"), 3450.f, {} },
 		};
 		return All;
 	}
