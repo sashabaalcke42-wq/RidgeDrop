@@ -344,7 +344,7 @@ void ARidgeWheel::UpdateSpokeBlur(float DeltaSeconds)
 	SpokeBlur->SetRelativeLocation(-SpokeBlur->GetRelativeRotation().RotateVector(SpokeBlur->GetRelativeScale3D() * Bounds.GetCenter()));
 
 	const float Blur = FMath::Clamp((FMath::Abs(SpinSpeed) - SpokeBlurStartSpeed) / FMath::Max(SpokeBlurFullSpeed - SpokeBlurStartSpeed, 1.f), 0.f, 1.f);
-	SpokeBlurMaterial->SetScalarParameterValue(TEXT("Opacity"), 0.45f * Blur);
+	SpokeBlurMaterial->SetScalarParameterValue(TEXT("Opacity"), 0.3f * Blur);
 	SpokeBlur->SetVisibility(bSpokesWanted && Blur > 0.f);
 	// The spokes themselves go once the disc has mostly taken over.
 	Spokes->SetVisibility(bSpokesWanted && Blur < 0.6f);
