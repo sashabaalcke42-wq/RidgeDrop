@@ -76,3 +76,6 @@ DerivedDataCache/*
 # Reference photos and third-party models: not ours to publish
 Reference/
 Content/ThirdParty/
+
+# ALS-Refactored plugin (MIT, github.com/Sixze/ALS-Refactored): download it again on a new PC
+Plugins/ALS-Refactored/
