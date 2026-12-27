@@ -1,0 +1,96 @@
+Ridge Drop bike park: trail report
+  ! Wombat Line: no room for rollers
+  ! Kookaburra Line: no room for step-down
+  ! Billabong Flow: no room for rhythm rollers
+  ! Billabong Flow: no room for tabletop
+  ! Billabong Flow: no room for rhythm rollers
+Ridge Road (green, road): 1419 m, from 4.0 m to 115.2 m, grade -13% to 13% (avg 7.8%), tightest turn 5.6 m, steepest bank 4 deg, cut 9.6 m, fill 7.5 m
+Red Gum Drop (black, dh): 851 m, from 120.1 m to 4.1 m, grade -42% to 32% (avg -13.6%), tightest turn 4.2 m, steepest bank 40 deg, cut 5.1 m, fill 4.8 m
+         0 m  open fast ridge section (120 m)
+       120 m  narrow forest singletrack (210 m)
+       330 m  open fast section (90 m)
+       420 m  forest singletrack (431 m)
+        25 m  rock garden (18 m)
+        92 m  drop 0.6 m (9 m)
+       150 m  root section (14 m)
+       213 m  loose gravel (25 m)
+       312 m  off-camber (20 m)
+       381 m  rock garden (22 m)
+       454 m  drop 1.2 m (11 m)
+       514 m  root section (12 m)
+       575 m  off-camber (18 m)
+       642 m  rock garden (16 m)
+       707 m  loose gravel (20 m)
+       776 m  drop 0.6 m (9 m)
+    crosses: Ridge Road
+Billabong Flow (blue, flow): 336 m, from 56.4 m to 25.3 m, grade -31% to 22% (avg -9.3%), tightest turn 4.2 m, steepest bank 45 deg, cut 1.4 m, fill 2.5 m
+        36 m  tabletop (11 m)
+        85 m  rhythm rollers (18 m)
+       135 m  rhythm rollers (15 m)
+       156 m  small drop (9 m)
+       171 m  tabletop (11 m)
+       213 m  rhythm rollers (18 m)
+       237 m  tabletop (11 m)
+       254 m  small drop (9 m)
+    crosses: Ridge Road
+Stringybark Loop (blue, xc): 1519 m, from 4.0 m to 6.5 m, grade -19% to 18% (avg 0.2%), tightest turn 4.1 m, steepest bank 14 deg, cut 5.1 m, fill 5.7 m
+        60 m  roots (12 m)
+       221 m  small rock garden (10 m)
+       380 m  log crossing (3 m)
+       532 m  roots (10 m)
+       691 m  small rock garden (12 m)
+       852 m  log crossing (3 m)
+      1004 m  roots (14 m)
+      1178 m  small rock garden (10 m)
+      1337 m  log crossing (3 m)
+      1489 m  roots (10 m)
+    crosses: Red Gum Drop
+Ironbark Tech (black, tech): 374 m, from 61.6 m to 4.0 m, grade -38% to 7% (avg -15.4%), tightest turn 5.7 m, steepest bank 10 deg, cut 2.3 m, fill 1.9 m
+        20 m  rock slab (14 m)
+        48 m  rock ledges (12 m)
+        75 m  root-covered section (12 m)
+       101 m  off-camber traverse (16 m)
+       132 m  rocky climb (40 m)
+       186 m  rock ledges (15 m)
+       216 m  rock slab (16 m)
+       246 m  root-covered section (10 m)
+       271 m  off-camber traverse (14 m)
+       299 m  rock ledges (12 m)
+       326 m  narrow passage between trees (12 m)
+       352 m  rock slab (12 m)
+    crosses: Stringybark Loop
+Jump Park Climb (green, path): 169 m, from 3.9 m to 23.1 m, grade 5% to 12% (avg 11.3%), tightest turn 20.3 m, steepest bank 2 deg, cut 3.2 m, fill 2.3 m
+    crosses: Ridge Road
+Wombat Line (green, jump): 152 m, from 23.0 m to 7.9 m, grade -29% to 14% (avg -9.9%), tightest turn 8.9 m, steepest bank 23 deg, cut 2.9 m, fill 4.2 m
+        10 m  rollers (16 m)
+        31 m  tabletop (small) (10 m)
+        46 m  tabletop (small) (10 m)
+        97 m  rollers (12 m)
+       114 m  tabletop (small) (10 m)
+       130 m  tabletop (small) (10 m)
+Kookaburra Line (blue, jump): 170 m, from 21.4 m to 4.8 m, grade -38% to 26% (avg -9.7%), tightest turn 8.7 m, steepest bank 30 deg, cut 2.2 m, fill 3.9 m
+         8 m  wooden drop 0.8 m (14 m)
+        28 m  tabletop (medium) (13 m)
+        70 m  tabletop (medium) (13 m)
+       101 m  rollers (12 m)
+       119 m  step-up (15 m)
+       140 m  tabletop (medium) (14 m)
+Wedge-tail Line (black, jump): 185 m, from 21.1 m to 3.5 m, grade -61% to 37% (avg -9.5%), tightest turn 10.8 m, steepest bank 31 deg, cut 3.4 m, fill 4.8 m
+         8 m  tabletop (large) (18 m)
+        37 m  tabletop (large) (19 m)
+        68 m  step-up (large) (18 m)
+       102 m  tabletop (large) (20 m)
+       132 m  step-down (large) (26 m)
+access_road (green, hubpath): 55 m, from 1.2 m to 4.0 m, grade 1% to 8% (avg 5.1%), tightest turn 1357.1 m, steepest bank 0 deg, cut 0.1 m, fill 0.2 m
+path_carpark (green, hubpath): 36 m, from 4.0 m to 4.0 m, grade 0% to 0% (avg 0.0%), tightest turn 235.7 m, steepest bank 0 deg, cut 0.0 m, fill 0.0 m
+path_west (green, hubpath): 58 m, from 4.0 m to 4.0 m, grade 0% to 0% (avg 0.0%), tightest turn 116.6 m, steepest bank 0 deg, cut 0.0 m, fill 0.0 m
+    crosses: path_carpark
+path_dh (green, hubpath): 41 m, from 4.1 m to 4.0 m, grade -1% to -0% (avg -0.3%), tightest turn 56.7 m, steepest bank 0 deg, cut 0.0 m, fill 0.1 m
+    crosses: Red Gum Drop
+path_xc_end (green, hubpath): 33 m, from 6.5 m to 4.4 m, grade -9% to -0% (avg -6.3%), tightest turn 114.2 m, steepest bank 0 deg, cut 0.0 m, fill 2.5 m
+    crosses: Stringybark Loop
+path_east (green, hubpath): 67 m, from 4.4 m to 4.0 m, grade -3% to 0% (avg -0.6%), tightest turn 92.7 m, steepest bank 0 deg, cut 0.0 m, fill 0.4 m
+    crosses: Ridge Road, path_xc_end
+path_jumps (green, hubpath): 38 m, from 7.9 m to 4.2 m, grade -14% to -3% (avg -9.7%), tightest turn 204.8 m, steepest bank 0 deg, cut 0.0 m, fill 2.3 m
+    crosses: Ridge Road, Wombat Line
+Props: 180 rocks, 64 roots, 3 logs, 1 bridges, 4 culverts, 18 signs, 44 markers, 5 junction arrows

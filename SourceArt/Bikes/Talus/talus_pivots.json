@@ -1,0 +1,289 @@
+{
+ "units": "metres, Blender axes (+X forward, +Y left, +Z up)",
+ "groups": {
+  "Frame": {
+   "pivot": [
+    0.0,
+    0.0,
+    0.35100001096725464
+   ],
+   "pivot_empty": "PIV_BB",
+   "parts": [
+    "Frame_Front",
+    "Decal_DownTube_L",
+    "Decal_DownTube_R",
+    "Decal_HeadBadge",
+    "Decal_TopTube_L",
+    "Decal_TopTube_R",
+    "Frame_DownTubeGuard",
+    "Frame_StorageHatch",
+    "Idler_Lower",
+    "Idler_Upper",
+    "Seatpost",
+    "Saddle"
+   ]
+  },
+  "Steer": {
+   "pivot": [
+    0.5251977443695068,
+    0.0,
+    0.8740122318267822
+   ],
+   "pivot_empty": "PIV_Steering",
+   "parts": [
+    "Fork_Upper",
+    "Handlebar",
+    "Grips",
+    "Stem",
+    "Brake_Lever_L",
+    "Brake_Lever_R",
+    "Shifter",
+    "Hoses_Cockpit"
+   ]
+  },
+  "ForkLowers": {
+   "pivot": [
+    0.8190000057220459,
+    0.0,
+    0.3720000088214874
+   ],
+   "pivot_empty": "PIV_FrontAxle",
+   "parts": [
+    "Fork_Lowers",
+    "Fork_Axle",
+    "Brake_Caliper_F",
+    "Brake_Hose_F"
+   ]
+  },
+  "WheelFront": {
+   "pivot": [
+    0.8190000057220459,
+    0.0,
+    0.3720000088214874
+   ],
+   "pivot_empty": "PIV_FrontAxle",
+   "parts": [
+    "Wheel_Front",
+    "Tyre_Front",
+    "Rotor_Front"
+   ]
+  },
+  "WheelRear": {
+   "pivot": [
+    -0.4339999854564667,
+    0.0,
+    0.3529999852180481
+   ],
+   "pivot_empty": "PIV_RearAxle",
+   "parts": [
+    "Wheel_Rear",
+    "Tyre_Rear",
+    "Rotor_Rear",
+    "Cassette"
+   ]
+  },
+  "Chainstay": {
+   "pivot": [
+    -0.05999999865889549,
+    0.0,
+    0.47999998927116394
+   ],
+   "pivot_empty": "PIV_MainPivot",
+   "parts": [
+    "Rear_Chainstay",
+    "Chainstay_Protector",
+    "Derailleur",
+    "Hoses_Rear"
+   ]
+  },
+  "DerailleurCage": {
+   "pivot": [
+    -0.45100000500679016,
+    -0.06800000369548798,
+    0.31200000643730164
+   ],
+   "pivot_empty": "PIV_CageSwing",
+   "parts": [
+    "Derailleur_Cage",
+    "Pulley_Upper",
+    "Pulley_Lower"
+   ]
+  },
+  "Seatstay": {
+   "pivot": [
+    -0.4339999854564667,
+    0.0,
+    0.3529999852180481
+   ],
+   "pivot_empty": "PIV_StayPivot",
+   "parts": [
+    "Rear_Seatstay",
+    "Brake_Caliper_R"
+   ]
+  },
+  "Rocker": {
+   "pivot": [
+    -0.04100000113248825,
+    0.0,
+    0.6039999723434448
+   ],
+   "pivot_empty": "PIV_RockerFrame",
+   "parts": [
+    "Rear_Rocker",
+    "Rear_Rocker_Bolts",
+    "Rear_Rocker_Eyes"
+   ]
+  },
+  "ShockBody": {
+   "pivot": [
+    0.11999999731779099,
+    0.0,
+    0.5408750176429749
+   ],
+   "pivot_empty": "PIV_ShockLower",
+   "parts": [
+    "Shock_Body"
+   ]
+  },
+  "ShockShaft": {
+   "pivot": [
+    -0.028805337846279144,
+    0.0,
+    0.7182142734527588
+   ],
+   "pivot_empty": "PIV_ShockUpper",
+   "parts": [
+    "Shock_Shaft"
+   ]
+  },
+  "ShockSpring": {
+   "pivot": [
+    0.11999999731779099,
+    0.0,
+    0.5408750176429749
+   ],
+   "pivot_empty": "PIV_ShockLower",
+   "parts": [
+    "Shock_Spring"
+   ]
+  },
+  "Crank": {
+   "pivot": [
+    0.0,
+    0.0,
+    0.35100001096725464
+   ],
+   "pivot_empty": "PIV_BB",
+   "parts": [
+    "Crankset",
+    "Chainring"
+   ]
+  },
+  "PedalL": {
+   "pivot": [
+    -0.17000000178813934,
+    0.08399999886751175,
+    0.34200000762939453
+   ],
+   "pivot_empty": "PIV_PedalL",
+   "parts": [
+    "Pedal_L"
+   ]
+  },
+  "PedalR": {
+   "pivot": [
+    0.17000000178813934,
+    -0.08399999886751175,
+    0.34200000762939453
+   ],
+   "pivot_empty": "PIV_PedalR",
+   "parts": [
+    "Pedal_R"
+   ]
+  },
+  "Chain": {
+   "pivot": [
+    0.0,
+    0.0,
+    0.35100001096725464
+   ],
+   "pivot_empty": "PIV_BB",
+   "parts": [
+    "Chain"
+   ]
+  }
+ },
+ "pivots": {
+  "PIV_BB": [
+   0.0,
+   0.0,
+   0.35100001096725464
+  ],
+  "PIV_CageSwing": [
+   -0.45100000500679016,
+   -0.06800000369548798,
+   0.31200000643730164
+  ],
+  "PIV_FrontAxle": [
+   0.8190000057220459,
+   0.0,
+   0.3720000088214874
+  ],
+  "PIV_MainPivot": [
+   -0.05999999865889549,
+   0.0,
+   0.47999998927116394
+  ],
+  "PIV_PedalL": [
+   -0.17000000178813934,
+   0.08399999886751175,
+   0.34200000762939453
+  ],
+  "PIV_PedalR": [
+   0.17000000178813934,
+   -0.08399999886751175,
+   0.34200000762939453
+  ],
+  "PIV_RearAxle": [
+   -0.4339999854564667,
+   0.0,
+   0.3529999852180481
+  ],
+  "PIV_RockerFrame": [
+   -0.04100000113248825,
+   0.0,
+   0.6039999723434448
+  ],
+  "PIV_RockerStay": [
+   -0.17956405878067017,
+   0.0,
+   0.6839999556541443
+  ],
+  "PIV_Saddle": [
+   -0.16691341996192932,
+   0.0,
+   1.0462443828582764
+  ],
+  "PIV_ShockLower": [
+   0.11999999731779099,
+   0.0,
+   0.5408750176429749
+  ],
+  "PIV_ShockUpper": [
+   -0.028805337846279144,
+   0.0,
+   0.7182142734527588
+  ],
+  "PIV_StayPivot": [
+   -0.4339999854564667,
+   0.0,
+   0.3529999852180481
+  ],
+  "PIV_Steering": [
+   0.5251977443695068,
+   0.0,
+   0.8740122318267822
+  ]
+ },
+ "shock_angle_deg_about_Y": -40.0
+}

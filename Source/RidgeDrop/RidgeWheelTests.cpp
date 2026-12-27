@@ -85,7 +85,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelBuildsSpokesTest, "RidgeDrop.Wheel.B
 
 bool FRidgeWheelBuildsSpokesTest::RunTest(const FString& Parameters)
 {
-	FScratchWorld Scratch;
+	RidgeWheelTest::FScratchWorld Scratch;
 	ARidgeWheel* Wheel = Scratch.SpawnWheel();
 	if (!TestNotNull(TEXT("Wheel spawned"), Wheel))
 	{
@@ -107,7 +107,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelSpokeLayoutTest, "RidgeDrop.Wheel.Sp
 
 bool FRidgeWheelSpokeLayoutTest::RunTest(const FString& Parameters)
 {
-	FScratchWorld Scratch;
+	RidgeWheelTest::FScratchWorld Scratch;
 	ARidgeWheel* Wheel = Scratch.SpawnWheel();
 	if (!TestNotNull(TEXT("Wheel spawned"), Wheel))
 	{
@@ -141,7 +141,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelLacingTest, "RidgeDrop.Wheel.ThreeCr
 
 bool FRidgeWheelLacingTest::RunTest(const FString& Parameters)
 {
-	FScratchWorld Scratch;
+	RidgeWheelTest::FScratchWorld Scratch;
 	for (const ERidgeWheelPosition Position : { ERidgeWheelPosition::Front, ERidgeWheelPosition::Rear })
 	{
 		ARidgeWheel* Wheel = Scratch.SpawnWheel();
@@ -220,7 +220,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelSizeTest, "RidgeDrop.Wheel.RimAndTyr
 
 bool FRidgeWheelSizeTest::RunTest(const FString& Parameters)
 {
-	FScratchWorld Scratch;
+	RidgeWheelTest::FScratchWorld Scratch;
 	ARidgeWheel* Wheel = Scratch.SpawnWheel();
 	if (!TestNotNull(TEXT("Wheel spawned"), Wheel))
 	{
@@ -270,7 +270,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelSpinsTest, "RidgeDrop.Wheel.TickSpin
 
 bool FRidgeWheelSpinsTest::RunTest(const FString& Parameters)
 {
-	FScratchWorld Scratch;
+	RidgeWheelTest::FScratchWorld Scratch;
 	ARidgeWheel* Wheel = Scratch.SpawnWheel();
 	if (!TestNotNull(TEXT("Wheel spawned"), Wheel))
 	{
@@ -307,7 +307,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelRotorTest, "RidgeDrop.Wheel.HasBrake
 
 bool FRidgeWheelRotorTest::RunTest(const FString& Parameters)
 {
-	FScratchWorld Scratch;
+	RidgeWheelTest::FScratchWorld Scratch;
 	ARidgeWheel* Wheel = Scratch.SpawnWheel();
 	if (!TestNotNull(TEXT("Wheel spawned"), Wheel))
 	{
@@ -337,7 +337,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelPresetsTest, "RidgeDrop.Wheel.SizeAn
 
 bool FRidgeWheelPresetsTest::RunTest(const FString& Parameters)
 {
-	FScratchWorld Scratch;
+	RidgeWheelTest::FScratchWorld Scratch;
 	ARidgeWheel* Wheel = Scratch.SpawnWheel();
 	if (!TestNotNull(TEXT("Wheel spawned"), Wheel))
 	{
@@ -388,7 +388,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeWheelSpokeBlurTest, "RidgeDrop.Wheel.Fast
 bool FRidgeWheelSpokeBlurTest::RunTest(const FString& Parameters)
 {
 	using namespace RidgeWheelTest;
-	FScratchWorld Scratch;
+	RidgeWheelTest::FScratchWorld Scratch;
 	ARidgeWheel* Wheel = Scratch.SpawnWheel();
 	if (!TestNotNull(TEXT("Wheel spawned"), Wheel))
 	{

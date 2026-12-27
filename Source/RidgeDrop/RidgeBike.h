@@ -6,6 +6,7 @@
 #include "RidgeBike.generated.h"
 
 class UStaticMeshComponent;
+class URidgeBikeModel;
 class USceneComponent;
 class USpringArmComponent;
 class UCameraComponent;
@@ -93,6 +94,9 @@ public:
 	const FRidgeWheelState& GetFrontWheel() const { return FrontWheel; }
 	const FRidgeWheelState& GetRearWheel() const { return RearWheel; }
 	UStaticMeshComponent* GetFrame() const { return Frame; }
+
+	/** The Talus bike model drawn over the physics body (made in Blender). */
+	URidgeBikeModel* GetBikeModel() const { return BikeModel; }
 
 	// --- Bike setup ---
 
@@ -222,6 +226,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bike")
 	TObjectPtr<UStaticMeshComponent> RearWheelMesh;
 
+	/** The Talus bike model: frame, fork, linkage, wheels and cranks that move with the riding. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bike")
+	TObjectPtr<URidgeBikeModel> BikeModel;
+
 	/** Placeholder rider body so you can see which way is up and forward. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bike")
 	TObjectPtr<UStaticMeshComponent> RiderMesh;
@@ -330,4 +338,7 @@ private:
 
 	/** Bar angle shown on the front wheel, in degrees (game thread copy). */
 	float SteerDegrees = 0.f;
+
+	/** Where the cranks are, in radians. They turn while pedalling. */
+	float CrankAngle = 0.f;
 };

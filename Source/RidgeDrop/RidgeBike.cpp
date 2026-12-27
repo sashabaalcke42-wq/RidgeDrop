@@ -1,5 +1,7 @@
 #include "RidgeBike.h"
 
+#include "RidgeBikeModel.h"
+
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -35,6 +37,11 @@ namespace RidgeBike
 	constexpr float HopNoseUpSpeed = 1.2f;
 	/** Steepest lean the assist will ask for, in degrees. */
 	constexpr float MaxAssistLean = 50.f;
+	/** Where the bike model's bottom bracket sits on the physics frame, in cm. Puts the model's axles on the
+	 *  wheel mounts, with the rear axle at the hub's height with the suspension sagged 30%. */
+	const FVector ModelBB(64.f - 81.9f, 0.f, -19.2f);
+	/** Crank turns per wheel turn while pedalling (32 tooth ring on a middle cog). */
+	constexpr float CrankPerWheel = 0.55f;
 }
 
 ARidgeBike::ARidgeBike()
@@ -57,8 +64,9 @@ ARidgeBike::ARidgeBike()
 	Frame->SetAngularDamping(0.3f);
 	RootComponent = Frame;
 
-	FrontWheel.MountOffset = FVector(60.f, 0.f, -5.f);
-	RearWheel.MountOffset = FVector(-55.f, 0.f, -5.f);
+	// The wheel mounts sit on the Talus model's axles: a 125.3 cm wheelbase.
+	FrontWheel.MountOffset = FVector(64.f, 0.f, -5.f);
+	RearWheel.MountOffset = FVector(-61.3f, 0.f, -5.f);
 
 	// Child offsets are divided by the frame's scale so we can think in plain centimetres.
 	const FVector InvFrameScale = FVector(1.f) / Frame->GetRelativeScale3D();
@@ -83,6 +91,18 @@ ARidgeBike::ARidgeBike()
 	RiderMesh->SetUsingAbsoluteScale(true);
 	RiderMesh->SetWorldScale3D(FVector(0.35f, 0.35f, 0.9f));
 	RiderMesh->SetRelativeLocation(FVector(-10.f, 0.f, 55.f) * InvFrameScale);
+
+	// The Talus bike model rides on the frame. With it there, the grey box and wheels hide; physics is unchanged.
+	BikeModel = CreateDefaultSubobject<URidgeBikeModel>(TEXT("BikeModel"));
+	BikeModel->SetupAttachment(Frame);
+	BikeModel->SetUsingAbsoluteScale(true);
+	BikeModel->SetRelativeLocation(RidgeBike::ModelBB * InvFrameScale);
+	if (BikeModel->HasModel())
+	{
+		Frame->SetVisibility(false, false);
+		FrontWheelMesh->SetVisibility(false);
+		RearWheelMesh->SetVisibility(false);
+	}
 
 	// Chase camera: turns with the bike but ignores its lean and pitch so the horizon stays level.
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
@@ -206,6 +226,19 @@ void ARidgeBike::Tick(float DeltaSeconds)
 
 	UpdateWheelVisual(FrontWheel, FrontWheelMesh, SteerDegrees, DeltaSeconds);
 	UpdateWheelVisual(RearWheel, RearWheelMesh, 0.f, DeltaSeconds);
+	if (BikeModel->HasModel())
+	{
+		if (Throttle > 0.05f)
+		{
+			CrankAngle += GetForwardSpeed() / WheelRadius * DeltaSeconds * RidgeBike::CrankPerWheel;
+		}
+		auto HubZ = [this](const FRidgeWheelState& Wheel)
+		{
+			return Wheel.MountOffset.Z - (SuspensionTravel - FMath::Min(Wheel.Compression, SuspensionTravel)) - RidgeBike::ModelBB.Z;
+		};
+		// The model's rear wheel is a 27.5 (35.2 cm tyre radius), so its axle sits that much lower to touch the ground.
+		BikeModel->Pose(HubZ(FrontWheel), HubZ(RearWheel) - (WheelRadius - 35.2f), SteerDegrees, FrontWheel.SpinAngle, RearWheel.SpinAngle, CrankAngle);
+	}
 
 	if (GEngine && IsLocallyControlled())
 	{

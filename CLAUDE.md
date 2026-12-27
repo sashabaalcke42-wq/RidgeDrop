@@ -74,6 +74,16 @@ All of these are run from the project folder.
   On the laptop's D: copy the DH bike's reference model does not load in tests, so `RidgeDrop.Assembly` fails there
   (also on untouched main).
 
+- Bike park (27 Dec, branch `bike-park`): `Content/Maps/Park/L_BikePark`, a generated South-Australia-style park with
+  a trailhead hub and 8 graded trails (Ridge Road climb, Red Gum Drop DH, Billabong Flow, Stringybark Loop XC,
+  Ironbark Tech, three jump lines), about 58,000 plants (`ARidgeScatter`). Built by the scripts in `Scripts/Park`
+  (design in Python, meshes in Blender, `make_bike_park.py` in Unreal); generated content goes in `Content/Park`.
+  Tests: `RidgeDrop.Park` (a test rider rides every trail; no plant on a riding line), about 30 min.
+  Blender vertex colours arrive black in Unreal, so the park meshes carry their colour in UV channels 1 and 2.
+- Talus bike model (27 Dec): the owner's Blender enduro bike (`SourceArt/Bikes/Talus`, imported by
+  `Scripts/import_talus_bike.py`) is the visual on the rideable `ARidgeBike` (`URidgeBikeModel`: fork, four-bar rear,
+  shock, cranks follow the physics). Wheelbase now 125.3 cm. Test: `RidgeDrop.BikeModel`.
+
 ## Next
 
 1. B5c polish (optional): smooth lathe shapes for the shock.

@@ -441,8 +441,8 @@ void ARidgeTrailBike::BuildMeshes()
 	{
 		FrontParts.Dark.Cylinder(Y * (Side * 0.5f * F.BBShellWidth), Y * (Side * (0.5f * F.BBShellWidth + 0.6f)), 2.3f);
 	}
-	const FVector Main = Flat(F.MainPivot), Horst = Flat(F.HorstPivot), RockerPivot = Flat(F.RockerPivot);
-	const FVector RockerRear = Flat(F.RockerSeatstayEye), RockerFront = Flat(F.RockerShockEye), ShockEye = Flat(F.ShockFrameEye);
+	const FVector Main = RidgeTrailBikeMesh::Flat(F.MainPivot), Horst = RidgeTrailBikeMesh::Flat(F.HorstPivot), RockerPivot = RidgeTrailBikeMesh::Flat(F.RockerPivot);
+	const FVector RockerRear = RidgeTrailBikeMesh::Flat(F.RockerSeatstayEye), RockerFront = RidgeTrailBikeMesh::Flat(F.RockerShockEye), ShockEye = RidgeTrailBikeMesh::Flat(F.ShockFrameEye);
 	FrontParts.Metal.Cylinder(Main - Y * (F.ChainstayFrontY() + 1.1f), Main + Y * (F.ChainstayFrontY() + 1.1f), 0.7f);
 	FrontParts.Metal.Cylinder(RockerPivot - Y * (F.RockerPlateY() + 0.85f), RockerPivot + Y * (F.RockerPlateY() + 0.85f), 0.7f);
 	FrontParts.Metal.Cylinder(ShockEye - Y * 2.1f, ShockEye + Y * 2.1f, 0.45f);
