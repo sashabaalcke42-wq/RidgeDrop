@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "InputActionValue.h"
+#include <atomic>
 #include "RidgeBike.generated.h"
 
 class UStaticMeshComponent;
@@ -79,6 +80,14 @@ public:
 	/** Squeeze each brake lever on its own, 0..1. */
 	UFUNCTION(BlueprintCallable, Category = "Bike")
 	void SetBrakes(float InFrontBrake, float InRearBrake);
+
+	/** A lift (ARidgeBikeLift) is carrying the bike: physics and the riding forces are off and the lift moves the
+	 *  bike. Turning it off puts physics back on, standing still. */
+	UFUNCTION(BlueprintCallable, Category = "Bike")
+	void SetCarried(bool bInCarried);
+
+	UFUNCTION(BlueprintPure, Category = "Bike")
+	bool IsCarried() const { return bCarried; }
 
 	/** Puts the bike back on its wheels, a little above where it is now. */
 	UFUNCTION(BlueprintCallable, Category = "Bike")
@@ -247,6 +256,9 @@ protected:
 	FRidgeWheelState RearWheel;
 
 private:
+	/** Set while a lift carries the bike; read on the physics thread too. */
+	std::atomic<bool> bCarried{false};
+
 	/** What the game thread found under one wheel: the ground as a flat plane near the tyre. */
 	struct FGroundContact
 	{

@@ -4,24 +4,25 @@ Ridge Drop bike park: trail report
   ! Billabong Flow: no room for rhythm rollers
   ! Billabong Flow: no room for tabletop
   ! Billabong Flow: no room for rhythm rollers
+Sky Gum Lift: 361 m, 112 m up, 8 towers (9.0 to 22.0 m tall)
 Ridge Road (green, road): 1419 m, from 4.0 m to 115.2 m, grade -13% to 13% (avg 7.8%), tightest turn 5.6 m, steepest bank 4 deg, cut 9.6 m, fill 7.5 m
-Red Gum Drop (black, dh): 851 m, from 120.1 m to 4.1 m, grade -42% to 32% (avg -13.6%), tightest turn 4.2 m, steepest bank 40 deg, cut 5.1 m, fill 4.8 m
+Red Gum Drop (black, dh): 857 m, from 115.2 m to 4.1 m, grade -43% to 32% (avg -13.0%), tightest turn 4.2 m, steepest bank 40 deg, cut 7.6 m, fill 4.8 m
          0 m  open fast ridge section (120 m)
        120 m  narrow forest singletrack (210 m)
        330 m  open fast section (90 m)
-       420 m  forest singletrack (431 m)
+       420 m  forest singletrack (437 m)
         25 m  rock garden (18 m)
         92 m  drop 0.6 m (9 m)
-       150 m  root section (14 m)
-       213 m  loose gravel (25 m)
-       312 m  off-camber (20 m)
-       381 m  rock garden (22 m)
-       454 m  drop 1.2 m (11 m)
-       514 m  root section (12 m)
-       575 m  off-camber (18 m)
-       642 m  rock garden (16 m)
-       707 m  loose gravel (20 m)
-       776 m  drop 0.6 m (9 m)
+       151 m  root section (14 m)
+       214 m  loose gravel (25 m)
+       318 m  off-camber (20 m)
+       388 m  rock garden (22 m)
+       460 m  drop 1.2 m (11 m)
+       521 m  root section (12 m)
+       582 m  off-camber (18 m)
+       650 m  rock garden (16 m)
+       715 m  loose gravel (20 m)
+       784 m  drop 0.6 m (9 m)
     crosses: Ridge Road
 Billabong Flow (blue, flow): 336 m, from 56.4 m to 25.3 m, grade -31% to 22% (avg -9.3%), tightest turn 4.2 m, steepest bank 45 deg, cut 1.4 m, fill 2.5 m
         36 m  tabletop (11 m)
@@ -33,7 +34,7 @@ Billabong Flow (blue, flow): 336 m, from 56.4 m to 25.3 m, grade -31% to 22% (av
        237 m  tabletop (11 m)
        254 m  small drop (9 m)
     crosses: Ridge Road
-Stringybark Loop (blue, xc): 1519 m, from 4.0 m to 6.5 m, grade -19% to 18% (avg 0.2%), tightest turn 4.1 m, steepest bank 14 deg, cut 5.1 m, fill 5.7 m
+Stringybark Loop (blue, xc): 1519 m, from 4.0 m to 6.5 m, grade -21% to 20% (avg 0.2%), tightest turn 4.1 m, steepest bank 14 deg, cut 5.1 m, fill 5.7 m
         60 m  roots (12 m)
        221 m  small rock garden (10 m)
        380 m  log crossing (3 m)
@@ -85,7 +86,7 @@ access_road (green, hubpath): 55 m, from 1.2 m to 4.0 m, grade 1% to 8% (avg 5.1
 path_carpark (green, hubpath): 36 m, from 4.0 m to 4.0 m, grade 0% to 0% (avg 0.0%), tightest turn 235.7 m, steepest bank 0 deg, cut 0.0 m, fill 0.0 m
 path_west (green, hubpath): 58 m, from 4.0 m to 4.0 m, grade 0% to 0% (avg 0.0%), tightest turn 116.6 m, steepest bank 0 deg, cut 0.0 m, fill 0.0 m
     crosses: path_carpark
-path_dh (green, hubpath): 41 m, from 4.1 m to 4.0 m, grade -1% to -0% (avg -0.3%), tightest turn 56.7 m, steepest bank 0 deg, cut 0.0 m, fill 0.1 m
+path_dh (green, hubpath): 41 m, from 4.1 m to 4.0 m, grade -1% to -0% (avg -0.2%), tightest turn 56.7 m, steepest bank 0 deg, cut 0.0 m, fill 0.1 m
     crosses: Red Gum Drop
 path_xc_end (green, hubpath): 33 m, from 6.5 m to 4.4 m, grade -9% to -0% (avg -6.3%), tightest turn 114.2 m, steepest bank 0 deg, cut 0.0 m, fill 2.5 m
     crosses: Stringybark Loop

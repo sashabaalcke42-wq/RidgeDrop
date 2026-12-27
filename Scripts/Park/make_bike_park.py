@@ -420,9 +420,9 @@ for b in props["bridges"]:
             bl.box(0, side * (b["width"] * 0.5), 0.5, 0.1, 0.1, 1.0, M["wood"])
             if L > 0.3:
                 bl.box(L * 0.5, side * (b["width"] * 0.5), 0.95, L, 0.08, 0.1, M["wood_light"],
-                       pitch=-math.degrees(math.atan2(t["z"][j] - z0, L)))
+                       pitch=math.degrees(math.atan2(t["z"][j] - z0, L)))
                 bl.box(L * 0.5, side * (b["width"] * 0.45), -0.25, L, 0.15, 0.3, M["wood"],
-                       pitch=-math.degrees(math.atan2(t["z"][j] - z0, L)), collide=False)
+                       pitch=math.degrees(math.atan2(t["z"][j] - z0, L)), collide=False)
 for c in props["culverts"]:
     i, t = trail_sample(c["trail"], c["s"])
     hd = math.degrees(math.atan2(t["y"][min(i + 4, len(t["y"]) - 1)] - t["y"][i], t["x"][min(i + 4, len(t["x"]) - 1)] - t["x"][i]))
@@ -434,13 +434,14 @@ for c in props["culverts"]:
 # Signs: trail entrance and exit boards in the trail's grade colour, marker posts, junction arrows.
 SYMBOL = dict(green="EASY", blue="INTERMEDIATE", black="DIFFICULT")
 for sgn in props["signs"]:
-    bl = Builder(sgn["x"], sgn["y"], sgn["z"], sgn["yaw"] + 90, "Park/Signs/" + sgn["name"])
+    # The board faces along the sign's yaw (towards a rider arriving at that end of the trail): local +x is out of
+    # the board's face, and the text sits just in front of it, facing the same way.
+    bl = Builder(sgn["x"], sgn["y"], sgn["z"], sgn["yaw"], "Park/Signs/" + sgn["name"])
     bl.box(0, 0, 0.9, 0.12, 0.12, 1.8, M["wood"])
-    bl.box(0, 0.08, 1.55, 0.05, 1.3, 0.75, GRADE_MAT[sgn["grade"]])
-    bl.box(0, 0.12, 1.85, 0.06, 0.32, 0.32, M["white"], roll=45 if sgn["grade"] == "black" else 0)
-    tx = Builder(*bl.at(0, 0.12, 0), sgn["yaw"] + 90 + 90, "Park/Signs/" + sgn["name"])
-    tx.text(0, 0, 1.6, sgn["name"].upper(), 13)
-    tx.text(0, 0, 1.38, ("TRAIL ENTRY - " if sgn["kind"] == "entrance" else "TRAIL EXIT - ") + SYMBOL[sgn["grade"]], 8)
+    bl.box(0.08, 0, 1.55, 0.05, 1.3, 0.75, GRADE_MAT[sgn["grade"]])
+    bl.box(0.12, 0, 1.85, 0.06, 0.32, 0.32, M["white"], roll=45 if sgn["grade"] == "black" else 0)
+    bl.text(0.12, 0, 1.6, sgn["name"].upper(), 13)
+    bl.text(0.12, 0, 1.38, ("TRAIL ENTRY - " if sgn["kind"] == "entrance" else "TRAIL EXIT - ") + SYMBOL[sgn["grade"]], 8)
 for mk in props["markers"]:
     bl = Builder(mk["x"], mk["y"], mk["z"], mk["yaw"], "Park/Signs/Markers")
     bl.box(0, 0, 0.6, 0.1, 0.1, 1.2, M["wood"])
@@ -618,8 +619,52 @@ if os.path.exists(VEG_JSON) and os.path.isdir(VEG_FBX):
         log("vegetation %s: %d" % (name, a.get_plant_count()))
     log("vegetation total: %d plants" % total)
 
-# Where you start: at the trailhead, facing the trail map.
-start = actors.spawn_actor_from_class(unreal.PlayerStart, P(0.0, -222.0, 5.2), R(90.0))
+# The Sky Gum Lift: stations, towers and cable as plain meshes; RidgeBikeLift moves the carriers and carries the bike.
+if "lift" in props:
+    L = props["lift"]
+    lift = actors.spawn_actor_from_class(unreal.RidgeBikeLift, P(*L["bottom"]), R())
+    lift.set_actor_label("Sky Gum Lift")
+    lift.set_folder_path("Park/Lift")
+    lift.set_editor_property("path", [P(*q) for q in L["path"]])
+    lift.set_editor_property("drop_yaw", -L["drop_yaw"])
+    lift.set_editor_property("hang_height", L["hang"] * 100.0)
+    lift.place_loading_bay()
+    yaw = L["yaw"]
+    tw = L["towers"]
+    for k, t in enumerate(tw):
+        b = Builder(t["x"], t["y"], t["z"], yaw, "Park/Lift")
+        h = t["top"] - t["z"]
+        if k in (0, len(tw) - 1):
+            # Station: a concrete pad, two posts and a roof over the bullwheel the cable turns round.
+            # The up line runs through the middle (y 0) where riders roll in; the return line is 3 m to the right.
+            b.box(0, -1.5, 0.0, 8.0, 9.0, 0.15, M["concrete"], collide=False)
+            for sy in (2.2, -5.2):
+                b.box(0, sy, h * 0.5 + 0.5, 0.35, 0.35, h + 1.0, M["metal"])
+            b.cyl(0, -1.5, h, 3.4, 0.25, M["orange"])
+            b.box(0, -1.5, h + 1.0, 5.0, 8.4, 0.12, M["tin"])
+        else:
+            # Tower beside the lines, its cross-arm reaching over both.
+            b.cyl(0, 2.0, h * 0.5, 0.6, h + 0.6, M["metal"])
+            b.box(0, -0.5, h + 0.2, 0.3, 5.6, 0.3, M["orange"])
+    # The cable: an up line under the path and a return line 3 m to the side, from tower top to tower top.
+    for side in (0.0, -3.0):
+        for a_, c_ in zip(tw[:-1], tw[1:]):
+            Lh = math.hypot(c_["x"] - a_["x"], c_["y"] - a_["y"])
+            dz = c_["top"] - a_["top"]
+            cb = Builder(a_["x"], a_["y"], a_["top"], yaw, "Park/Lift")
+            # Unreal pitch lifts the box's +x end, so a cable rising uphill has positive pitch.
+            cb.box(Lh * 0.5, side, dz * 0.5, math.hypot(Lh, dz), 0.05, 0.05, M["dark"],
+                   pitch=math.degrees(math.atan2(dz, Lh)), collide=False)
+    # Signs at both stations.
+    for t, label in ((tw[0], "SKY GUM LIFT - RIDE IN TO LOAD"), (tw[-1], "SKY GUM LIFT - TOP STATION")):
+        sb = Builder(t["x"], t["y"], t["z"], yaw + 180, "Park/Lift")
+        sb.box(5.0, 3.0, 1.0, 0.12, 0.12, 2.0, M["wood"])
+        sb.box(5.08, 3.0, 1.8, 0.05, 2.2, 0.6, M["cream"])
+        sb.text(5.12, 3.0, 1.8, label, 9, (30, 30, 30))
+
+# Where you start: at the summit, at the top of Red Gum Drop, facing down it.
+sp = props.get("spawn", dict(x=0.0, y=-222.0, z=4.0, yaw=90.0))
+start = actors.spawn_actor_from_class(unreal.PlayerStart, P(sp["x"], sp["y"], sp["z"] + 1.2), R(sp["yaw"]))
 start.set_folder_path("Park")
 
 levels.save_current_level()

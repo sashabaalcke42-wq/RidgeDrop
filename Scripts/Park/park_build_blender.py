@@ -112,6 +112,21 @@ for ty in range(0, rows - 1, TILE):
 
 # ---------------------------------------------------------------- trail ribbons
 CHUNK = 600  # samples (150 m)
+
+
+def ground_z(px, py):
+    """The ground mesh's height at a point (bilinear between its 0.5 m grid points)."""
+    fx, fy = (px - X0) / CELL, (py - Y0) / CELL
+    ix = min(max(int(math.floor(fx)), 0), H.shape[1] - 2)
+    iy = min(max(int(math.floor(fy)), 0), H.shape[0] - 2)
+    tx, ty = fx - ix, fy - iy
+    return (H[iy, ix] * (1 - tx) * (1 - ty) + H[iy, ix + 1] * tx * (1 - ty) + H[iy + 1, ix] * (1 - tx) * ty
+            + H[iy + 1, ix + 1] * tx * ty)
+
+
+# Bridge decks stand clear of the ground; everywhere else the ribbon's outer edge tucks into it.
+_props = json.load(open(os.path.join(SRC, "props.json")))
+BRIDGES = [(b["trail"], b["s0"], b["s1"]) for b in _props.get("bridges", [])]
 for key, t in meta["trails"].items():
     x, y, z = np.array(t["x"]), np.array(t["y"]), np.array(t["z"])
     bank, wid = np.radians(np.array(t["bank"])), np.array(t["w"])
@@ -135,6 +150,10 @@ for key, t in meta["trails"].items():
                 zz = z[i] - cl * tb
                 if li in (0, NL - 1):
                     zz -= 0.35
+                    # Where the ground falls away beside the trail (built-up fills, berms, jump lips) the edge reaches
+                    # down below the ground, so the trail never hangs in the air with a gap under it.
+                    if not any(k == key and s0 <= s[i] <= s1 for k, s0, s1 in BRIDGES):
+                        zz = min(zz, ground_z(x[i] + lx[i] * lat, y[i] + ly[i] * lat) - 0.15)
                 elif li in (1, NL - 2):
                     zz -= 0.05
                 else:

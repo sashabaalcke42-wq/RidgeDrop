@@ -54,6 +54,26 @@ BIKE_AT = (4.0, -214.0)
 SHOTS["bike"] = [("bike_side", (4.0, -217.2, 1.2), (4.0, -214.0, 0.7)),
                  ("bike_front", (7.0, -212.0, 1.6), (4.0, -214.0, 0.6))]
 SHOTS["bridge"] = [("bridge_end", (150.0, 47.0, 69.0), (160.5, 37.5, 65.2)), ("bridge_end_low", (157.0, 41.0, 66.3), (161.5, 36.5, 65.0))]
+# The lift, a trail sign and the summit start (props.json from park_design.py).
+_props = json.load(open(os.path.join(OUT, "..", "..", "SourceArt", "Park", "props.json")))
+if "lift" in _props:
+    _L = _props["lift"]
+    bx, by, bz = _L["bottom"]
+    tx_, ty_, tz_ = _L["top"]
+    _a = math.radians(_L["yaw"])
+    _sg = [g for g in _props["signs"] if g["trail"] == "jump_green"][0]
+    _sa = math.radians(_sg["yaw"])
+    _sp = _props["spawn"]
+    SHOTS["fixes"] = [
+        ("lift_bottom", (bx - 14 * math.cos(_a) + 6 * math.sin(_a), by - 14 * math.sin(_a) - 6 * math.cos(_a), bz + 4),
+         (bx, by, bz + 3)),
+        ("lift_line", (bx - 10 * math.cos(_a), by - 10 * math.sin(_a), bz + 6), (bx + 120 * math.cos(_a), by + 120 * math.sin(_a), bz + 45)),
+        ("lift_top", (tx_ - 18 * math.cos(_a) + 8 * math.sin(_a), ty_ - 18 * math.sin(_a) - 8 * math.cos(_a), tz_ + 3), (tx_, ty_, tz_ + 2)),
+        ("sign", (_sg["x"] + 4.5 * math.cos(_sa), _sg["y"] + 4.5 * math.sin(_sa), _sg["z"] + 1.6), (_sg["x"], _sg["y"], _sg["z"] + 1.5)),
+        ("summit_start", (_sp["x"] - 8 * math.cos(math.radians(_sp["yaw"])), _sp["y"] - 8 * math.sin(math.radians(_sp["yaw"])), _sp["z"] + 3),
+         (_sp["x"] + 20 * math.cos(math.radians(_sp["yaw"])), _sp["y"] + 20 * math.sin(math.radians(_sp["yaw"])), _sp["z"] - 2)),
+        ("jumps_edge", (150, -205, 8), (180, -180, 4)),
+    ]
 SHOTS = SHOTS[SET]
 
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)

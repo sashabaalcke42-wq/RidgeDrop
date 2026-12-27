@@ -97,7 +97,7 @@ trail("road", name="Ridge Road", grade="green", kind="road", width=3.6, speed=4.
       + RIDGE_TO_SUMMIT)
 trail("dh", name="Red Gum Drop", grade="black", kind="dh", width=1.6, speed=8.5, max_bank=40, smooth=4.0,
       grade_range=(-0.36, 0.04), surface=DIRT,
-      pts=[(112, 170), (86, 176), (60, 178), (30, 172), (-5, 160), (-40, 140), (-70, 118), (-45, 100), (-5, 92), (25, 80), (5, 62),
+      pts=[SUMMIT_PAD, (110, 172), (86, 176), (60, 178), (30, 172), (-5, 160), (-40, 140), (-70, 118), (-45, 100), (-5, 92), (25, 80), (5, 62),
            (-35, 50), (-75, 40), (-100, 22), (-70, 6), (-30, -3), (5, -15), (-15, -38), (-55, -48), (-88, -62),
            (-75, -88), (-45, -100), (-15, -115), (-35, -140), (-45, -165), (-35, -186)])
 trail("flow", name="Billabong Flow", grade="blue", kind="flow", width=2.4, speed=8.0, max_bank=45, smooth=8.0,
@@ -706,6 +706,98 @@ qx, qy = point(xc, ihigh, -(xc["width"] * 0.5 + 2.5))
 put("bench", qx, qy, math.degrees(xc["heading"][ihigh]) + 180)
 
 props["hub"] = hub
+
+# ---------------------------------------------------------------- bike lift ("Sky Gum Lift")
+# A straight lift line from beside the trailhead plaza up to the summit pad. Riders roll into the loading bay at the
+# bottom station; the lift carries bike and rider hanging under the cable and sets them down at the top station.
+# The carry path is where the bike's centre goes: on the ground at each station, LIFT_HANG below the cable between.
+LIFT_HANG = 2.8        # bike centre below the cable, m
+LIFT_STATION_CABLE = 4.2  # cable height above the ground at each station, m
+LIFT_CLEAR = 4.0       # the hanging bike stays at least this high over the ground between stations, m
+lb = free_spot(26.0, -194.0, clear=5.0)
+
+
+def flattest_spot(cx, cy, radius=16.0, clear=4.5):
+    """The flattest ground within `radius` of (cx, cy), at least `clear` m outside every trail: the top station sets
+    the bike down there, and on a slope it would roll away."""
+    bestp, bests = (cx, cy), 1e9
+    for qx in np.arange(cx - radius, cx + radius + 0.1, 1.0):
+        for qy in np.arange(cy - radius, cy + radius + 0.1, 1.0):
+            if math.hypot(qx - cx, qy - cy) > radius or clear_of_trails(qx, qy) < clear:
+                continue
+            z0 = ground_z(qx, qy)
+            rough = max(abs(ground_z(qx + 4 * math.cos(a), qy + 4 * math.sin(a)) - z0)
+                        for a in np.linspace(0, 2 * math.pi, 8, endpoint=False))
+            if rough < bests:
+                bestp, bests = (float(qx), float(qy)), rough
+    return bestp
+
+
+def clear_of_trails(px, py):
+    fx = int(np.clip(round((px - T.X0) / CELL2), 0, Hc.shape[1] - 1))
+    fy = int(np.clip(round((py - T.Y0) / CELL2), 0, Hc.shape[0] - 1))
+    return best[fy, fx]
+
+
+lt = flattest_spot(110.0, 154.0)
+lift_len = math.hypot(lt[0] - lb[0], lt[1] - lb[1])
+ux, uy = (lt[0] - lb[0]) / lift_len, (lt[1] - lb[1]) / lift_len
+
+
+# Towers every 45 m or less, nudged along the line until they stand at least 2.5 m outside every trail.
+n_spans = int(math.ceil(lift_len / 45.0))
+tower_d = []
+for k in range(1, n_spans):
+    d0 = lift_len * k / n_spans
+    for nudge in (0, 2, -2, 4, -4, 6, -6, 8, -8, 10, -10):
+        d = d0 + nudge
+        if clear_of_trails(lb[0] + ux * d, lb[1] + uy * d) >= 2.5:
+            break
+    tower_d.append(d)
+stations = [0.0] + tower_d + [lift_len]
+gz = [ground_z(lb[0] + ux * d, lb[1] + uy * d) for d in stations]
+cable = [g + (LIFT_STATION_CABLE if k in (0, len(stations) - 1) else 9.0) for k, g in enumerate(gz)]
+for _ in range(60):  # raise towers until every span clears the ground
+    raised = False
+    for k in range(len(stations) - 1):
+        for f in np.linspace(0, 1, 40):
+            d = stations[k] + (stations[k + 1] - stations[k]) * f
+            if d < 10.0 or d > lift_len - 10.0:
+                continue  # loading and unloading ramps
+            c = cable[k] + (cable[k + 1] - cable[k]) * f
+            low = c - LIFT_HANG - ground_z(lb[0] + ux * d, lb[1] + uy * d)
+            if low < LIFT_CLEAR:
+                for j in (k, k + 1):
+                    if 0 < j < len(stations) - 1:
+                        cable[j] += 0.5
+                raised = True
+                break
+    if not raised:
+        break
+# The carry path: start on the ground in the loading bay, lift off over 10 m, follow the cable, set down at the top.
+path = [(lb[0], lb[1], gz[0] + 0.5)]
+for d in np.arange(2.0, lift_len - 1.0, 2.0):
+    k = max(j for j in range(len(stations) - 1) if stations[j] <= d)
+    f = (d - stations[k]) / (stations[k + 1] - stations[k])
+    c = cable[k] + (cable[k + 1] - cable[k]) * f
+    hang = c - LIFT_HANG
+    gnd = ground_z(lb[0] + ux * d, lb[1] + uy * d) + 0.5
+    ramp = min(1.0, d / 10.0, (lift_len - d) / 10.0)
+    path.append((lb[0] + ux * d, lb[1] + uy * d, float(gnd + (hang - gnd) * ramp)))
+path.append((lt[0], lt[1], gz[-1] + 0.5))
+# At the top the rider rolls off facing the start of Red Gum Drop.
+dh0 = TRAILS["dh"]
+drop_yaw = math.degrees(math.atan2(dh0["y"][0] - lt[1], dh0["x"][0] - lt[0]))
+props["lift"] = dict(name="Sky Gum Lift", bottom=[lb[0], lb[1], gz[0]], top=[lt[0], lt[1], gz[-1]],
+                     towers=[dict(x=lb[0] + ux * d, y=lb[1] + uy * d, z=g, top=c)
+                             for d, g, c in zip(stations, gz, cable)],
+                     path=[list(map(float, q)) for q in path], drop_yaw=float(drop_yaw), hang=LIFT_HANG,
+                     yaw=float(math.degrees(math.atan2(uy, ux))))
+report.append(f"Sky Gum Lift: {lift_len:.0f} m, {gz[-1] - gz[0]:.0f} m up, {len(tower_d)} towers "
+              f"({min(c - g for c, g in zip(cable[1:-1], gz[1:-1])):.1f} to {max(c - g for c, g in zip(cable[1:-1], gz[1:-1])):.1f} m tall)")
+# The rider starts at the summit, beside the top of Red Gum Drop, facing down it.
+props["spawn"] = dict(x=float(dh0["x"][0]), y=float(dh0["y"][0]), z=float(dh0["z"][0]),
+                      yaw=float(math.degrees(dh0["heading"][0])))
 
 # ---------------------------------------------------------------- checks and output
 report.insert(0, "Ridge Drop bike park: trail report")

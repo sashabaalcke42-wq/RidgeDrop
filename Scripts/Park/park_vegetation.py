@@ -58,6 +58,15 @@ for h in props["hub"]:
         blocked |= (WX - h["x"]) ** 2 + (WY - h["y"]) ** 2 < r * r
 blocked |= (WX > -68) & (WX < -14) & (WY > -264) & (WY < -232)  # car park and its fence
 blocked |= (WX - 116) ** 2 + (WY - 166) ** 2 < 14 ** 2  # summit lookout pad
+# The bike lift's line is cleared 7 m either side (no tree under the hanging bikes), and its stations 9 m round.
+if "lift" in props:
+    (ax, ay, _), (bx, by, _) = props["lift"]["bottom"], props["lift"]["top"]
+    L2 = (bx - ax) ** 2 + (by - ay) ** 2
+    f = np.clip(((WX - ax) * (bx - ax) + (WY - ay) * (by - ay)) / L2, 0.0, 1.0)
+    dl2 = (WX - (ax + f * (bx - ax))) ** 2 + (WY - (ay + f * (by - ay))) ** 2
+    blocked |= dl2 < 7.0 ** 2
+    for (sx, sy) in ((ax, ay), (bx, by)):
+        blocked |= (WX - sx) ** 2 + (WY - sy) ** 2 < 9.0 ** 2
 hub = info["hub"]
 in_hub = ((WX - hub[0]) / 100.0) ** 2 + ((WY - hub[1]) / 58.0) ** 2 < 1.0
 edge = 3.0

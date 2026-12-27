@@ -1,5 +1,6 @@
 #include "RidgeBike.h"
 #include "RidgeScatter.h"
+#include "RidgeBikeLift.h"
 
 #include "Misc/AutomationTest.h"
 
@@ -398,6 +399,117 @@ bool FRidgeParkSolidTest::RunTest(const FString& Parameters)
 				}
 			}
 		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+	return true;
+}
+
+// The Sky Gum Lift: the player starts at the top of Red Gum Drop; riding into the bottom station's loading bay gets
+// the bike carried up the cable, and it is set down at the top station upright, on the ground, with physics back on.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidgeParkLiftTest, "RidgeDrop.Park.LiftCarriesTheBike",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRidgeParkLiftTest::RunTest(const FString& Parameters)
+{
+	struct FLiftRun
+	{
+		TWeakObjectPtr<ARidgeBikeLift> Lift;
+		double StartTime = 0.0;
+		bool bSawCarrying = false;
+		float MaxHeightOverStart = 0.f;
+		double DownTime = -1.0;
+	};
+	TSharedRef<FLiftRun> Run = MakeShared<FLiftRun>();
+
+	AutomationOpenMap(TEXT("/Game/Maps/Park/L_BikePark"));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run]()
+	{
+		UWorld* World = GEditor ? GEditor->PlayWorld.Get() : nullptr;
+		ARidgeBike* Bike = FindBike();
+		if (!World || !Bike)
+		{
+			AddError(TEXT("Play did not start with the bike"));
+			return true;
+		}
+		// The player starts at the summit, by the top of Red Gum Drop.
+		TArray<FWaypoint> Dh;
+		FString Name;
+		LoadTrail(TEXT("dh"), Dh, Name);
+		if (Dh.Num() > 0)
+		{
+			const float FromTop = FVector::Dist2D(Bike->GetActorLocation(), Dh[0].Location);
+			TestTrue(FString::Printf(TEXT("Starts at the top of Red Gum Drop (%.1f m from it)"), FromTop / 100.f), FromTop < 1000.f);
+		}
+		for (TActorIterator<ARidgeBikeLift> It(World); It; ++It)
+		{
+			Run->Lift = *It;
+		}
+		ARidgeBikeLift* Lift = Run->Lift.Get();
+		if (!Lift || Lift->Path.Num() < 2)
+		{
+			AddError(TEXT("No bike lift with a path in the park"));
+			return true;
+		}
+		// Ride it fast so the test is quick: 30 m/s instead of 5.
+		Lift->Speed = 3000.f;
+		Bike->SetActorLocationAndRotation(Lift->Path[0] + FVector(-150.f, 0.f, 30.f), FRotator::ZeroRotator, false, nullptr,
+			ETeleportType::ResetPhysics);
+		Bike->SetActorLocation(Lift->Path[0] + FVector(0.f, 0.f, 30.f), false, nullptr, ETeleportType::ResetPhysics);
+		Run->StartTime = World->GetTimeSeconds();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run]()
+	{
+		UWorld* World = GEditor ? GEditor->PlayWorld.Get() : nullptr;
+		ARidgeBike* Bike = FindBike();
+		ARidgeBikeLift* Lift = Run->Lift.Get();
+		if (!World || !Bike || !Lift)
+		{
+			return true;
+		}
+		if (Lift->IsCarrying())
+		{
+			Run->bSawCarrying = true;
+			TestTrue(TEXT("The carried bike has physics off"), Bike->IsCarried() && !Bike->GetFrame()->IsSimulatingPhysics());
+			Run->MaxHeightOverStart = FMath::Max(Run->MaxHeightOverStart, float(Bike->GetActorLocation().Z - Lift->Path[0].Z));
+			return false;
+		}
+		const double T = World->GetTimeSeconds() - Run->StartTime;
+		if (!Run->bSawCarrying && T < 3.0)
+		{
+			return false; // waiting for the lift to pick the bike up
+		}
+		if (Run->bSawCarrying)
+		{
+			if (Run->DownTime < 0.0)
+			{
+				Run->DownTime = T;
+			}
+			return T - Run->DownTime >= 2.0; // let the bike settle at the top
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run]()
+	{
+		ARidgeBike* Bike = FindBike();
+		ARidgeBikeLift* Lift = Run->Lift.Get();
+		if (!Bike || !Lift)
+		{
+			AddError(TEXT("Lost the bike or the lift"));
+			return true;
+		}
+		TestTrue(TEXT("Riding into the loading bay put the bike on the lift"), Run->bSawCarrying);
+		TestTrue(FString::Printf(TEXT("Carried up the mountain (%.0f m up)"), Run->MaxHeightOverStart / 100.f),
+			Run->MaxHeightOverStart > 8000.f);
+		const float FromTop = FVector::Dist(Bike->GetActorLocation(), Lift->Path.Last());
+		TestTrue(FString::Printf(TEXT("Set down at the top station (%.1f m from it)"), FromTop / 100.f), FromTop < 300.f);
+		TestTrue(TEXT("Physics is back on"), !Bike->IsCarried() && Bike->GetFrame()->IsSimulatingPhysics());
+		TestTrue(FString::Printf(TEXT("Upright (up %.2f)"), Bike->GetFrame()->GetUpVector().Z), Bike->GetFrame()->GetUpVector().Z > 0.9f);
+		TestTrue(FString::Printf(TEXT("Standing on its wheels (%.1f m/s)"), Bike->GetFrame()->GetPhysicsLinearVelocity().Size() / 100.f),
+			Bike->GetFrontWheel().bGrounded || Bike->GetRearWheel().bGrounded);
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());

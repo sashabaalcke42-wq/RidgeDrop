@@ -163,6 +163,27 @@ void ARidgeBike::SetBrakes(float InFrontBrake, float InRearBrake)
 	RearBrake = FMath::Clamp(InRearBrake, 0.f, 1.f);
 }
 
+void ARidgeBike::SetCarried(bool bInCarried)
+{
+	if (bCarried == bInCarried)
+	{
+		return;
+	}
+	bCarried = bInCarried;
+	SetRideInput(0.f, 0.f, 0.f);
+	SetHopHeld(false);
+	if (bInCarried)
+	{
+		Frame->SetSimulatePhysics(false);
+	}
+	else
+	{
+		Frame->SetSimulatePhysics(true);
+		Frame->SetPhysicsLinearVelocity(FVector::ZeroVector);
+		Frame->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+	}
+}
+
 void ARidgeBike::ResetUpright()
 {
 	const FVector Location = GetActorLocation() + FVector(0.f, 0.f, 80.f);
@@ -270,7 +291,7 @@ void ARidgeBike::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	Super::AsyncPhysicsTickActor(DeltaTime, SimTime);
 
 	FBodyInstanceAsyncPhysicsTickHandle Body = Frame->GetBodyInstanceAsyncPhysicsTickHandle();
-	if (!Body || DeltaTime <= 0.f)
+	if (!Body || DeltaTime <= 0.f || bCarried)
 	{
 		return;
 	}
@@ -585,7 +606,7 @@ void ARidgeBike::OnBrake(const FInputActionValue& Value) { SetBrakes(Value.Get<f
 void ARidgeBike::OnBrakeReleased(const FInputActionValue& Value) { SetBrakes(0.f, 0.f); }
 void ARidgeBike::OnSteer(const FInputActionValue& Value) { SteerInput = FMath::Clamp(Value.Get<float>(), -1.f, 1.f); }
 void ARidgeBike::OnSteerReleased(const FInputActionValue& Value) { SteerInput = 0.f; }
-void ARidgeBike::OnReset(const FInputActionValue& Value) { ResetUpright(); }
+void ARidgeBike::OnReset(const FInputActionValue& Value) { if (!bCarried) { ResetUpright(); } }
 void ARidgeBike::OnFrontBrake(const FInputActionValue& Value) { FrontBrake = FMath::Clamp(Value.Get<float>(), 0.f, 1.f); }
 void ARidgeBike::OnRearBrake(const FInputActionValue& Value) { RearBrake = FMath::Clamp(Value.Get<float>(), 0.f, 1.f); }
 void ARidgeBike::OnHopPressed(const FInputActionValue& Value) { SetHopHeld(true); }
