@@ -80,6 +80,9 @@ All of these are run from the project folder.
   (design in Python, meshes in Blender, `make_bike_park.py` in Unreal); generated content goes in `Content/Park`.
   Tests: `RidgeDrop.Park` (a test rider rides every trail; no plant on a riding line), about 30 min.
   Blender vertex colours arrive black in Unreal, so the park meshes carry their colour in UV channels 1 and 2.
+  Play starts at the top of Red Gum Drop (the summit). The Sky Gum Lift (`ARidgeBikeLift`) runs from beside the
+  trailhead up to the summit: ride into the bottom station and it carries the bike up. Tests: `RidgeDrop.Park.LiftCarriesTheBike`,
+  `RidgeDrop.Park.TrailsAreSolid` (every 2 m of every trail has a solid surface, 1 min).
 - Talus bike model (27 Dec): the owner's Blender enduro bike (`SourceArt/Bikes/Talus`, imported by
   `Scripts/import_talus_bike.py`) is the visual on the rideable `ARidgeBike` (`URidgeBikeModel`: fork, four-bar rear,
   shock, cranks follow the physics). Wheelbase now 125.3 cm. Test: `RidgeDrop.BikeModel`.
